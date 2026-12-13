@@ -282,6 +282,47 @@ private val audioExtensions = setOf("mp3", "m4a", "wav", "ogg", "flac", "aac", "
 private val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v")
 
 private fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.getDefault())
+ 
+private fun scanFileEntries(root: File, extensions: Set<String>, maxItems: Int = 6000): List<BrowserEntry> {
+    val results = mutableListOf<BrowserEntry>()
+    val pending = ArrayDeque<File>()
+    pending.add(root)
+    var visited = 0
+    while (pending.isNotEmpty() && visited < maxItems) {
+        val dir = pending.removeLast()
+        val children = runCatching { dir.listFiles()?.toList() ?: emptyList() }.getOrDefault(emptyList())
+        for (child in children) {
+            if (visited++ >= maxItems) break
+            if (child.isDirectory) {
+                if (!child.name.startsWith(".")) pending.add(child)
+            } else if (extensionOf(child.name) in extensions) {
+                results.add(entryFrom(child))
+            }
+        }
+    }
+    return results
+}
+
+private fun scanDocumentEntries(root: DocumentFile, extensions: Set<String>, maxItems: Int = 2500): List<BrowserEntry> {
+    val results = mutableListOf<BrowserEntry>()
+    val pending = ArrayDeque<DocumentFile>()
+    pending.add(root)
+    var visited = 0
+    while (pending.isNotEmpty() && visited < maxItems) {
+        val dir = pending.removeLast()
+        val children = runCatching { dir.listFiles().toList() }.getOrDefault(emptyList())
+        for (child in children) {
+            if (visited++ >= maxItems) break
+            if (child.isDirectory) {
+                pending.add(child)
+            } else if (extensionOf(child.name ?: "") in extensions) {
+                results.add(entryFrom(child))
+            }
+        }
+    }
+    return results
+}
+
 
 private fun entryFrom(file: File): BrowserEntry = BrowserEntry(
     name = file.name,
@@ -468,7 +509,7 @@ private fun DustFilesScreen(
         } else {
             openRoot()
             title = "Downloads"
-            search = " "
+            activeExtensions = emptySet()
         }
     }
 
@@ -506,24 +547,12 @@ private fun DustFilesScreen(
     val visibleEntries = remember(
         currentFile, currentDocument, activeExtensions, search, newestFirst, mode
     ) {
-        val entries = if (activeExtensions != null && rootFile != null) {
-            val results = mutableListOf<BrowserEntry>()
-            val pending = ArrayDeque<File>()
-            pending.add(rootFile)
-            var visited = 0
-            while (pending.isNotEmpty() && visited < 6000) {
-                val dir = pending.removeLast()
-                val children = runCatching { dir.listFiles()?.toList() ?: emptyList() }.getOrDefault(emptyList())
-                for (child in children) {
-                    if (visited++ >= 6000) break
-                    if (child.isDirectory) {
-                        if (!child.name.startsWith(".")) pending.add(child)
-                    } else if (extensionOf(child.name) in activeExtensions!!) {
-                        results.add(entryFrom(child))
-                    }
-                }
+        val entries = if (activeExtensions != null) {
+            when {
+                rootFile != null -> scanFileEntries(rootFile, activeExtensions!!)
+                rootDocument != null -> scanDocumentEntries(rootDocument, activeExtensions!!)
+                else -> emptyList()
             }
-            results
         } else {
             sortedEntries(currentFile, currentDocument)
         }
