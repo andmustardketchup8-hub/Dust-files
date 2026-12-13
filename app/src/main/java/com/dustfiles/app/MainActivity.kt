@@ -74,7 +74,10 @@ class MainActivity : ComponentActivity() {
             }
             selectedTreeUri = uri
             getSharedPreferences("dust_files", MODE_PRIVATE)
-                .edit().putString("storage_tree_uri", uri.toString()).apply()
+                .edit()
+                .putString("storage_tree_uri", uri.toString())
+                .putBoolean("permission_setup_completed", true)
+                .apply()
             hasStorageAccess = true
         }
     }
@@ -82,8 +85,13 @@ class MainActivity : ComponentActivity() {
     private val legacyPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        hasStorageAccess = result[Manifest.permission.READ_EXTERNAL_STORAGE] == true ||
+        val granted = result[Manifest.permission.READ_EXTERNAL_STORAGE] == true ||
             checkLegacyStoragePermission()
+        if (granted) {
+            getSharedPreferences("dust_files", MODE_PRIVATE)
+                .edit().putBoolean("permission_setup_completed", true).apply()
+        }
+        hasStorageAccess = granted
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,14 +142,18 @@ class MainActivity : ComponentActivity() {
             PackageManager.PERMISSION_GRANTED
 
     private fun hasFullStoragePermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            checkLegacyStoragePermission()
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
+            Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> false
+            else -> checkLegacyStoragePermission()
         }
     }
 
-    private fun checkStorageAccess(): Boolean = hasFullStoragePermission()
+    private fun checkStorageAccess(): Boolean {
+        val explicitlySelectedFolder = getSharedPreferences("dust_files", MODE_PRIVATE)
+            .getBoolean("permission_setup_completed", false) && selectedTreeUri != null
+        return hasFullStoragePermission() || explicitlySelectedFolder
+    }
 
     private fun requestStorageAccess() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -152,6 +164,8 @@ class MainActivity : ComponentActivity() {
             runCatching { startActivity(appSettings) }.onFailure {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             }
+        } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            treePicker.launch(null)
         } else {
             val permissions = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
                 arrayOf(
