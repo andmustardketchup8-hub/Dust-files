@@ -173,10 +173,14 @@ private fun DustFilesScreen(
 
     fun openEntry(entry: FileEntry) {
         if (entry.file.isDirectory) {
-            path.clear()
-            if (root != null) path.add(root)
-            if (entry.parent.uri != root?.uri && entry.parent.uri != rootUri) path.add(entry.parent)
-            path.add(entry.file)
+            if (path.lastOrNull()?.uri == entry.parent.uri) {
+                path.add(entry.file)
+            } else {
+                path.clear()
+                if (root != null) path.add(root)
+                if (entry.parent.uri != root?.uri && entry.parent.uri != rootUri) path.add(entry.parent)
+                path.add(entry.file)
+            }
             activeCategory = null
             section = entry.file.name ?: "Folder"
             query = ""
@@ -203,6 +207,8 @@ private fun DustFilesScreen(
 
     val visibleEntries = remember(root, currentFolder, activeCategory, query, sortNewestFirst) {
         val entries = when {
+            isHome && query.isNotBlank() && root != null -> findFilesRecursively(root, 4, 300)
+            activeCategory == "Recent files" && root != null -> findFilesRecursively(root, 4, 300)
             activeCategory == "APK files" && root != null ->
                 findFilesRecursively(root, 3, 250).filter { it.file.name.orEmpty().endsWith(".apk", true) }
             activeCategory != null && root != null -> {
@@ -324,7 +330,7 @@ private fun DustFilesScreen(
         )
         Spacer(Modifier.height(14.dp))
 
-        if (isHome) {
+        if (isHome && query.isBlank()) {
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(13.dp),
