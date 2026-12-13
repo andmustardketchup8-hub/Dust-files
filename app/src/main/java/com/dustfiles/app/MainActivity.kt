@@ -63,6 +63,9 @@ private val Slate = Color(0xFF777481)
 class MainActivity : ComponentActivity() {
     private var hasStorageAccess by mutableStateOf(false)
     private var selectedTreeUri by mutableStateOf<Uri?>(null)
+    private var pendingApkUri by mutableStateOf<Uri?>(null)
+    private var showInstallPermissionDialog by mutableStateOf(false)
+    private var installSettingsOpened = false
     private var readyForResumeCheck = false
 
     private val treePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -127,6 +130,32 @@ class MainActivity : ComponentActivity() {
                         onChooseFolder = { treePicker.launch(null) }
                     )
                 }
+
+                if (showInstallPermissionDialog) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            showInstallPermissionDialog = false
+                            pendingApkUri = null
+                        },
+                        title = { Text("Allow APK installs") },
+                        text = {
+                            Text("Android needs you to allow Dust Files to start app installations. You will approve this in Android settings, and Android will still ask before installing each app.")
+                        },
+                        confirmButton = {
+                            Button(onClick = { openInstallSourceSettings() }) {
+                                Text("Continue")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                showInstallPermissionDialog = false
+                                pendingApkUri = null
+                            }) {
+                                Text("Not now")
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -135,6 +164,22 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (readyForResumeCheck) {
             hasStorageAccess = checkStorageAccess() || selectedTreeUri != null
+        }
+        if (installSettingsOpened) {
+            installSettingsOpened = false
+            val uri = pendingApkUri
+            pendingApkUri = null
+            if (uri != null) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                    launchApkInstaller(uri)
+                } else {
+                    android.widget.Toast.makeText(
+                        this,
+                        "Install permission was not enabled. The APK was not installed.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
@@ -190,6 +235,17 @@ class MainActivity : ComponentActivity() {
         } ?: return
 
         val extension = entry.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
+        if (extension == "apk") {
+            pendingApkUri = uri
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                showInstallPermissionDialog = true
+            } else {
+                pendingApkUri = null
+                launchApkInstaller(uri)
+            }
+            return
+        }
+
         val mime = entry.document?.type
             ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
             ?: "*/*"
@@ -198,7 +254,45 @@ class MainActivity : ComponentActivity() {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        runCatching { startActivity(intent) }
+        runCatching { startActivity(intent) }.onFailure {
+            android.widget.Toast.makeText(this, "No app found to open this file.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openInstallSourceSettings() {
+        showInstallPermissionDialog = false
+        installSettingsOpened = true
+        val settingsIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(settingsIntent) }.onFailure {
+            installSettingsOpened = false
+            showInstallPermissionDialog = true
+        }
+    }
+
+    private fun launchApkInstaller(uri: Uri) {
+        val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        }
+        runCatching {
+            startActivity(installIntent)
+        }.onFailure {
+            val fallback = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { startActivity(fallback) }.onFailure {
+                android.widget.Toast.makeText(
+                    this,
+                    "Android could not open this APK file.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 }
 
@@ -642,11 +736,13 @@ private fun DustFilesScreen(
                             mode = "APPS"
                             title = "Apps"
                         }
+                        ShortcutTile("APK Files", Icons.Default.Android, Blue, Modifier.weight(1f)) {
+                            openFilter(setOf("apk"), "APK Files")
+                        }
                         ShortcutTile("Recycle Bin", Icons.Default.Delete, Slate, Modifier.weight(1f)) {
                             mode = "TRASH"
                             title = "Recycle Bin"
                         }
-                        Spacer(Modifier.weight(1f))
                     }
                 }
                 "LIBRARY" -> EmptyPanel(
