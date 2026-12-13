@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -479,38 +481,47 @@ private fun childDirectory(rootFile: File?, rootDoc: DocumentFile?, names: List<
     return null to null
 }
 
-private fun scanSize(root: File, accepted: Set<String>, maxItems: Int = 5000): Long {
-    var bytes = 0L
-    var visited = 0
-    val pending = ArrayDeque<File>()
-    pending.add(root)
-    while (pending.isNotEmpty() && visited < maxItems) {
-        val directory = pending.removeLast()
-        val children = runCatching { directory.listFiles()?.toList() ?: emptyList() }.getOrDefault(emptyList())
-        for (child in children) {
-            if (visited++ >= maxItems) break
-            if (child.isDirectory) {
-                if (!child.name.startsWith(".")) pending.add(child)
-            } else if (extensionOf(child.name) in accepted) {
-                bytes += child.length()
-            }
-        }
-    }
-    return bytes
-}
-
 private suspend fun collectStats(): StorageStats = withContext(Dispatchers.IO) {
     val root = Environment.getExternalStorageDirectory()
     runCatching {
         val stat = StatFs(root.absolutePath)
         val total = stat.totalBytes
         val available = stat.availableBytes
+
+        // Read the storage tree once and total all media types together.
+        // This replaces three separate recursive scans during startup.
+        var images = 0L
+        var audio = 0L
+        var videos = 0L
+        val pending = ArrayDeque<File>()
+        pending.add(root)
+        var visited = 0
+        val maxItems = 8000
+
+        while (pending.isNotEmpty() && visited < maxItems) {
+            val directory = pending.removeLast()
+            val children = runCatching { directory.listFiles() }.getOrNull() ?: continue
+            for (child in children) {
+                if (visited++ >= maxItems) break
+                if (child.isDirectory) {
+                    if (!child.name.startsWith(".")) pending.add(child)
+                } else {
+                    val size = child.length()
+                    when (extensionOf(child.name)) {
+                        in imageExtensions -> images += size
+                        in audioExtensions -> audio += size
+                        in videoExtensions -> videos += size
+                    }
+                }
+            }
+        }
+
         StorageStats(
             used = (total - available).coerceAtLeast(0L),
             total = total,
-            images = scanSize(root, imageExtensions),
-            audio = scanSize(root, audioExtensions),
-            videos = scanSize(root, videoExtensions)
+            images = images,
+            audio = audio,
+            videos = videos
         )
     }.getOrDefault(StorageStats())
 }
@@ -575,7 +586,13 @@ private fun DustFilesScreen(
     val documentStack = remember { mutableStateListOf<DocumentFile>() }
     var stats by remember { mutableStateOf(StorageStats()) }
     var statsLoading by remember { mutableStateOf(true) }
-    val apps = remember { loadLauncherApps(context) }
+    var apps by remember { mutableStateOf<List<AppItem>>(emptyList()) }
+    var appsLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) { loadLauncherApps(context) }
+        appsLoading = false
+    }
 
     LaunchedEffect(fullAccess) {
         if (fullAccess) {
@@ -653,29 +670,48 @@ private fun DustFilesScreen(
         if (mode != "HOME") goBack() else selectedTab = "LOCAL"
     }
 
-    val visibleEntries = remember(
-        currentFile, currentDocument, activeExtensions, search, newestFirst, mode
-    ) {
-        val entries = if (activeExtensions != null) {
-            when {
-                rootFile != null -> scanFileEntries(rootFile, activeExtensions!!)
-                rootDocument != null -> scanDocumentEntries(rootDocument, activeExtensions!!)
-                else -> emptyList()
+    var rawEntries by remember { mutableStateOf<List<BrowserEntry>>(emptyList()) }
+    var entriesLoading by remember { mutableStateOf(false) }
+
+    // Directory enumeration and recursive file-type searches run off the UI thread.
+    LaunchedEffect(currentFile, currentDocument, activeExtensions, rootFile, rootDocument, mode) {
+        if (mode == "BROWSE") {
+            entriesLoading = true
+            rawEntries = withContext(Dispatchers.IO) {
+                if (activeExtensions != null) {
+                    when {
+                        rootFile != null -> scanFileEntries(rootFile, activeExtensions!!)
+                        rootDocument != null -> scanDocumentEntries(rootDocument, activeExtensions!!)
+                        else -> emptyList()
+                    }
+                } else {
+                    sortedEntries(currentFile, currentDocument)
+                }
             }
-        } else {
-            sortedEntries(currentFile, currentDocument)
+            entriesLoading = false
         }
-        val filtered = entries.filter { entry ->
+    }
+
+    val visibleEntries = remember(rawEntries, search, newestFirst, activeExtensions) {
+        val filtered = rawEntries.filter { entry ->
             (entry.name.contains(search.trim(), ignoreCase = true) || search.isBlank()) &&
-                (entry.name != " " )
+                entry.name != " "
         }
         if (newestFirst || activeExtensions != null) filtered.sortedByDescending { it.modified }
-        else filtered.sortedWith(compareBy<BrowserEntry> { !it.isDirectory }.thenBy { it.name.lowercase(Locale.getDefault()) })
+        else filtered.sortedWith(
+            compareBy<BrowserEntry> { !it.isDirectory }
+                .thenBy { it.name.lowercase(Locale.getDefault()) }
+        )
     }
 
     val secondaryStorage = remember { findSecondaryStorage(context) }
 
-    Column(Modifier.fillMaxSize().background(Page)) {
+    val homeScrollState = rememberScrollState()
+    Column(
+        Modifier.fillMaxSize()
+            .background(Page)
+            .then(if (mode == "HOME") Modifier.verticalScroll(homeScrollState) else Modifier)
+    ) {
         if (mode == "HOME") {
             StorageHeader(
                 stats = stats,
@@ -710,7 +746,7 @@ private fun DustFilesScreen(
 
             when (selectedTab) {
                 "LOCAL" -> Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     Text(
@@ -764,6 +800,7 @@ private fun DustFilesScreen(
             BrowseScreen(
                 title = title,
                 entries = visibleEntries,
+                isLoading = entriesLoading,
                 search = search,
                 onSearchChange = { search = it },
                 newestFirst = newestFirst,
@@ -788,7 +825,9 @@ private fun DustFilesScreen(
             )
         } else if (mode == "APPS") {
             SimpleTopBar("Apps", onBack = ::goBack)
-            if (apps.isEmpty()) {
+            if (appsLoading) {
+                EmptyPanel(Icons.Default.Android, "Loading apps", "Reading installed applications…")
+            } else if (apps.isEmpty()) {
                 EmptyPanel(Icons.Default.Android, "No apps found", "Android did not return any launchable apps.")
             } else {
                 LazyColumn(Modifier.fillMaxSize().background(Color.White)) {
@@ -988,6 +1027,7 @@ private fun QuickActionCard(
 private fun BrowseScreen(
     title: String,
     entries: List<BrowserEntry>,
+    isLoading: Boolean,
     search: String,
     onSearchChange: (String) -> Unit,
     newestFirst: Boolean,
@@ -1023,7 +1063,9 @@ private fun BrowseScreen(
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
         )
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && isLoading) {
+            EmptyPanel(Icons.Default.FolderOpen, "Loading files", "Reading this folder…")
+        } else if (entries.isEmpty()) {
             EmptyPanel(Icons.Default.FolderOpen, "This folder is empty", "Files and folders you can access will appear here.")
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
