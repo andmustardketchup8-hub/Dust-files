@@ -686,38 +686,46 @@ private fun DustFilesScreen(
                 onAnalyze = { mode = "ANALYZE"; title = "Storage analysis" }
             )
             Row(
-                modifier = Modifier.fillMaxWidth().height(58.dp).background(Color.White),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth().background(Page).padding(horizontal = 16.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("LOCAL", "LIBRARY", "NETWORK").forEach { tab ->
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom
+                listOf("LOCAL" to "On device", "LIBRARY" to "Library", "NETWORK" to "Network").forEach { (tab, label) ->
+                    Surface(
+                        modifier = Modifier.weight(1f).height(43.dp).clickable { selectedTab = tab },
+                        color = if (selectedTab == tab) BrandDeep else Color.White,
+                        shape = RoundedCornerShape(14.dp),
+                        shadowElevation = if (selectedTab == tab) 2.dp else 0.dp
                     ) {
-                        Text(
-                            tab,
-                            color = if (selectedTab == tab) BrandDeep else Muted,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Box(
-                            Modifier.fillMaxWidth().height(if (selectedTab == tab) 3.dp else 1.dp)
-                                .background(if (selectedTab == tab) RoseAccent else Line)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                label,
+                                color = if (selectedTab == tab) Color.White else Muted,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
 
             when (selectedTab) {
                 "LOCAL" -> Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ShortcutTile("Main storage", Icons.Default.Smartphone, Orange, Modifier.weight(1f), ::openRoot)
-                        ShortcutTile("SD card", Icons.Default.SdCard, Indigo, Modifier.weight(1f)) {
+                    Text(
+                        "Browse your device",
+                        color = Ink,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        QuickActionCard("Main storage", "All folders and files", Icons.Default.Smartphone, Orange, Modifier.weight(1f), ::openRoot)
+                        QuickActionCard("Downloads", "Saved downloads", Icons.Default.Download, Blue, Modifier.weight(1f), ::openDownloads)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        QuickActionCard("SD card", "Removable storage", Icons.Default.SdCard, Indigo, Modifier.weight(1f)) {
                             if (secondaryStorage != null) {
                                 mode = "BROWSE"
                                 title = "SD card"
@@ -729,17 +737,16 @@ private fun DustFilesScreen(
                                 documentStack.clear()
                             } else onChooseFolder()
                         }
-                        ShortcutTile("Downloads", Icons.Default.Download, Blue, Modifier.weight(1f), ::openDownloads)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ShortcutTile("Apps", Icons.Default.Android, Green, Modifier.weight(1f)) {
+                        QuickActionCard("Apps", "Installed applications", Icons.Default.Android, Green, Modifier.weight(1f)) {
                             mode = "APPS"
                             title = "Apps"
                         }
-                        ShortcutTile("APK Files", Icons.Default.Android, Blue, Modifier.weight(1f)) {
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        QuickActionCard("APK files", "Install packages", Icons.Default.Android, RoseAccent, Modifier.weight(1f)) {
                             openFilter(setOf("apk"), "APK Files")
                         }
-                        ShortcutTile("Recycle Bin", Icons.Default.Delete, Slate, Modifier.weight(1f)) {
+                        QuickActionCard("Recycle bin", "Deleted items", Icons.Default.DeleteOutline, Slate, Modifier.weight(1f)) {
                             mode = "TRASH"
                             title = "Recycle Bin"
                         }
@@ -844,58 +851,74 @@ private fun StorageHeader(
     onAnalyze: () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().height(246.dp)
-            .clip(HeaderWaveShape)
-            .background(Brush.verticalGradient(listOf(Brand, BrandDeep)))
-            .padding(horizontal = 20.dp, vertical = 13.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.linearGradient(listOf(BrandDeep, Brand, Color(0xFF966D95))))
+            .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Dust Files", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White.copy(alpha = 0.17f),
+                modifier = Modifier.size(39.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(23.dp))
+                }
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text("DUST FILES", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text("Your space, at a glance", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
             IconButton(onClick = onAnalyze) {
-                Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = Color.White)
+                Icon(Icons.Default.Tune, contentDescription = "Storage tools", tint = Color.White)
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalAlignment = Alignment.CenterVertically
+        Spacer(Modifier.height(14.dp))
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(19.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Box(Modifier.size(142.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    drawCircle(Color.White.copy(alpha = 0.30f), style = Stroke(width = 8.dp.toPx()))
-                    drawArc(
-                        color = Color.White,
-                        startAngle = -90f,
-                        sweepAngle = stats.percent * 3.6f,
-                        useCenter = false,
-                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
-                    )
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("DEVICE STORAGE", color = Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            if (stats.total > 0L) "${formatBytes(stats.used)} used of ${formatBytes(stats.total)}" else "Storage details are loading",
+                            color = Ink,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Surface(shape = RoundedCornerShape(11.dp), color = Page) {
+                        Text(
+                            if (loading || stats.total == 0L) "--" else "${stats.percent}% used",
+                            color = BrandDeep,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (loading || stats.total == 0L) "--" else "${stats.percent}%", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("Main storage", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    Text(
-                        if (stats.total > 0) "${formatBytes(stats.used)} / ${formatBytes(stats.total)}" else "Storage overview",
-                        color = Color.White.copy(alpha = 0.9f),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-            Spacer(Modifier.width(17.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                HeaderStat("Images", if (loading) "..." else formatBytes(stats.images), onImages)
-                HeaderStat("Audio", if (loading) "..." else formatBytes(stats.audio), onAudio)
-                HeaderStat("Videos", if (loading) "..." else formatBytes(stats.videos), onVideos)
-                OutlinedButton(
-                    onClick = onAnalyze,
-                    modifier = Modifier.fillMaxWidth().height(37.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    shape = RoundedCornerShape(7.dp)
+                Spacer(Modifier.height(11.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(20.dp)).background(Line)
                 ) {
-                    Text("ANALYZE", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Box(
+                        Modifier.fillMaxWidth(if (stats.total > 0L) stats.percent / 100f else 0f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Brush.horizontalGradient(listOf(Brand, RoseAccent)))
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StorageTypeChip("Images", if (loading) "…" else formatBytes(stats.images), Blue, Modifier.weight(1f), onImages)
+                    StorageTypeChip("Audio", if (loading) "…" else formatBytes(stats.audio), Green, Modifier.weight(1f), onAudio)
+                    StorageTypeChip("Video", if (loading) "…" else formatBytes(stats.videos), Orange, Modifier.weight(1f), onVideos)
                 }
             }
         }
@@ -903,61 +926,64 @@ private fun StorageHeader(
 }
 
 @Composable
-private fun HeaderStat(label: String, value: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.weight(1f))
-        Text(value, color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-private object HeaderWaveShape : androidx.compose.ui.graphics.Shape {
-    override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: LayoutDirection,
-        density: androidx.compose.ui.unit.Density
-    ): Outline {
-        val path = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(size.width, 0f)
-            lineTo(size.width, size.height - 28f)
-            cubicTo(size.width * 0.82f, size.height - 8f, size.width * 0.66f, size.height - 48f, size.width * 0.50f, size.height - 34f)
-            cubicTo(size.width * 0.32f, size.height - 18f, size.width * 0.17f, size.height - 47f, 0f, size.height - 27f)
-            close()
-        }
-        return Outline.Generic(path)
-    }
-}
-
-@Composable
-private fun ShortcutTile(
+private fun StorageTypeChip(
     label: String,
-    icon: ImageVector,
-    color: Color,
+    value: String,
+    accent: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier.clickable(onClick = onClick).padding(vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(11.dp),
+        color = Page
     ) {
-        Surface(shape = CircleShape, color = color, modifier = Modifier.size(62.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(30.dp))
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).background(accent, CircleShape))
+                Spacer(Modifier.width(5.dp))
+                Text(label, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(value, color = Ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun QuickActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.height(104.dp),
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(11.dp), color = accent.copy(alpha = 0.16f), modifier = Modifier.size(39.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted.copy(alpha = 0.8f), modifier = Modifier.size(17.dp))
+            }
+            Column {
+                Text(title, color = Ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(7.dp))
-        Text(
-            label,
-            color = Ink,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
