@@ -743,10 +743,7 @@ private fun DustFilesScreen(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        QuickActionCard("APK files", "Install packages", Icons.Default.Android, RoseAccent, Modifier.weight(1f)) {
-                            openFilter(setOf("apk"), "APK Files")
-                        }
-                        QuickActionCard("Recycle bin", "Deleted items", Icons.Default.DeleteOutline, Slate, Modifier.weight(1f)) {
+                        QuickActionCard("Recycle bin", "Deleted items", Icons.Default.DeleteOutline, Slate, Modifier.fillMaxWidth()) {
                             mode = "TRASH"
                             title = "Recycle Bin"
                         }
