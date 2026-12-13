@@ -47,17 +47,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Cyan = Color(0xFF24B3CC)
-private val CyanDark = Color(0xFF159BB7)
-private val Page = Color(0xFFFAFBFC)
-private val Ink = Color(0xFF26323B)
-private val Muted = Color(0xFF78858F)
-private val Line = Color(0xFFE7EBEF)
-private val Orange = Color(0xFFF18A24)
-private val Indigo = Color(0xFF455A9B)
-private val Blue = Color(0xFF218EE7)
-private val Green = Color(0xFF8DBD27)
-private val Slate = Color(0xFF687C86)
+private val Brand = Color(0xFF73517F)
+private val BrandDeep = Color(0xFF4C365F)
+private val RoseAccent = Color(0xFFD98AA8)
+private val Page = Color(0xFFF8F5F8)
+private val Ink = Color(0xFF322B38)
+private val Muted = Color(0xFF827988)
+private val Line = Color(0xFFE9E3EC)
+private val Orange = Color(0xFFD87558)
+private val Indigo = Color(0xFF8065AA)
+private val Blue = Color(0xFF3B8FA1)
+private val Green = Color(0xFF849F6A)
+private val Slate = Color(0xFF777481)
 
 class MainActivity : ComponentActivity() {
     private var hasStorageAccess by mutableStateOf(false)
@@ -104,7 +105,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
-                    primary = CyanDark,
+                    primary = BrandDeep,
                     onPrimary = Color.White,
                     background = Page,
                     onBackground = Ink,
@@ -208,7 +209,7 @@ private fun PermissionScreen(onAllow: () -> Unit, onChooseFolder: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Cyan, modifier = Modifier.size(82.dp)) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Brand, modifier = Modifier.size(82.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(45.dp))
             }
@@ -238,7 +239,7 @@ private fun PermissionScreen(onAllow: () -> Unit, onChooseFolder: () -> Unit) {
             onClick = onAllow,
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(15.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = CyanDark)
+            colors = ButtonDefaults.buttonColors(containerColor = BrandDeep)
         ) {
             Text("Allow access", fontWeight = FontWeight.Bold)
         }
@@ -248,7 +249,7 @@ private fun PermissionScreen(onAllow: () -> Unit, onChooseFolder: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(15.dp)
         ) {
-            Text("Choose a folder instead", color = CyanDark)
+            Text("Choose a folder instead", color = BrandDeep)
         }
         Spacer(Modifier.height(16.dp))
         Text(
@@ -262,7 +263,7 @@ private fun PermissionScreen(onAllow: () -> Unit, onChooseFolder: () -> Unit) {
 @Composable
 private fun PermissionDetail(icon: ImageVector, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = CyanDark, modifier = Modifier.size(23.dp))
+        Icon(icon, contentDescription = null, tint = BrandDeep, modifier = Modifier.size(23.dp))
         Spacer(Modifier.width(13.dp))
         Text(label, color = Ink, style = MaterialTheme.typography.bodyMedium)
     }
@@ -602,14 +603,14 @@ private fun DustFilesScreen(
                     ) {
                         Text(
                             tab,
-                            color = if (selectedTab == tab) CyanDark else Muted,
+                            color = if (selectedTab == tab) BrandDeep else Muted,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium
                         )
                         Spacer(Modifier.height(12.dp))
                         Box(
                             Modifier.fillMaxWidth().height(if (selectedTab == tab) 3.dp else 1.dp)
-                                .background(if (selectedTab == tab) Blue else Line)
+                                .background(if (selectedTab == tab) RoseAccent else Line)
                         )
                     }
                 }
@@ -749,7 +750,7 @@ private fun StorageHeader(
     Column(
         modifier = Modifier.fillMaxWidth().height(246.dp)
             .clip(HeaderWaveShape)
-            .background(Brush.verticalGradient(listOf(Cyan, CyanDark)))
+            .background(Brush.verticalGradient(listOf(Brand, BrandDeep)))
             .padding(horizontal = 20.dp, vertical = 13.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -887,14 +888,14 @@ private fun BrowseScreen(
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CyanDark,
+                    focusedBorderColor = BrandDeep,
                     unfocusedBorderColor = Line,
                     focusedTextColor = Ink,
                     unfocusedTextColor = Ink
                 )
             )
             IconButton(onClick = onSort) {
-                Icon(Icons.Default.Sort, contentDescription = if (newestFirst) "Sort by name" else "Sort by date", tint = CyanDark)
+                Icon(Icons.Default.Sort, contentDescription = if (newestFirst) "Sort by name" else "Sort by date", tint = BrandDeep)
             }
         }
         Text(
@@ -914,14 +915,14 @@ private fun BrowseScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (entry.isDirectory) Color(0xFFFFF2DA) else Color(0xFFEAF4FA),
+                            color = if (entry.isDirectory) Color(0xFFF9E8E1) else Color(0xFFEDE8F4),
                             modifier = Modifier.size(43.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     if (entry.isDirectory) Icons.Default.Folder else fileIcon(entry.name),
                                     contentDescription = null,
-                                    tint = if (entry.isDirectory) Orange else CyanDark
+                                    tint = if (entry.isDirectory) Orange else BrandDeep
                                 )
                             }
                         }
@@ -976,9 +977,9 @@ private fun EmptyPanel(icon: ImageVector, title: String, message: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Surface(shape = CircleShape, color = Cyan.copy(alpha = 0.12f), modifier = Modifier.size(66.dp)) {
+        Surface(shape = CircleShape, color = Brand.copy(alpha = 0.12f), modifier = Modifier.size(66.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = CyanDark, modifier = Modifier.size(31.dp))
+                Icon(icon, contentDescription = null, tint = BrandDeep, modifier = Modifier.size(31.dp))
             }
         }
         Spacer(Modifier.height(15.dp))
