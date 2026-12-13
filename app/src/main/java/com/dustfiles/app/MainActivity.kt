@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
@@ -64,6 +65,7 @@ data class FileRow(val name: String, val detail: String, val icon: ImageVector, 
 private fun DustFilesScreen(root: Uri?, onChooseFolder: () -> Unit, onOpen: (FileRow) -> Unit) {
     var section by remember { mutableStateOf("Home") }
     var query by remember { mutableStateOf("") }
+    val context = LocalContext.current
     val categories = listOf(
         Triple("Images", Icons.Default.Image, "Photos and screenshots"),
         Triple("Audio", Icons.Default.MusicNote, "Music and sound files"),
@@ -73,7 +75,7 @@ private fun DustFilesScreen(root: Uri?, onChooseFolder: () -> Unit, onOpen: (Fil
         Triple("Apps", Icons.Default.Android, "APK files and app info")
     )
     val rows = remember(root, section) {
-        val doc = root?.let { DocumentFile.fromTreeUri(AppContextHolder.context!!, it) }
+        val doc = root?.let { DocumentFile.fromTreeUri(context, it) }
         doc?.listFiles()?.map {
             FileRow(it.name ?: "Unnamed", if (it.isDirectory) "Folder" else readableSize(it.length()), if (it.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, it.uri, it.type, it.isDirectory)
         } ?: emptyList()
@@ -161,4 +163,3 @@ private fun NavRow(name: String, icon: ImageVector, detail: String = "", onClick
 
 private fun readableSize(bytes: Long): String = if (bytes < 1024) "$bytes B" else if (bytes < 1024*1024) "${bytes/1024} KB" else "${bytes/(1024*1024)} MB"
 
-private object AppContextHolder { var context: android.content.Context? = null }
