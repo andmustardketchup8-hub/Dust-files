@@ -1,12 +1,20 @@
 package com.dustfiles.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
+import android.provider.Settings
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,29 +28,43 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Background = Color(0xFF101318)
-private val SurfaceOne = Color(0xFF191F27)
-private val SurfaceTwo = Color(0xFF222B35)
-private val Accent = Color(0xFFE7B64A)
-private val TextMain = Color(0xFFF4F5F7)
-private val TextMuted = Color(0xFF9BA6B2)
-private val DividerColor = Color(0xFF2B3540)
+private val Cyan = Color(0xFF24B3CC)
+private val CyanDark = Color(0xFF159BB7)
+private val Page = Color(0xFFFAFBFC)
+private val Ink = Color(0xFF26323B)
+private val Muted = Color(0xFF78858F)
+private val Line = Color(0xFFE7EBEF)
+private val Orange = Color(0xFFF18A24)
+private val Indigo = Color(0xFF455A9B)
+private val Blue = Color(0xFF218EE7)
+private val Green = Color(0xFF8DBD27)
+private val Slate = Color(0xFF687C86)
 
 class MainActivity : ComponentActivity() {
+    private var hasStorageAccess by mutableStateOf(false)
     private var selectedTreeUri by mutableStateOf<Uri?>(null)
+    private var readyForResumeCheck = false
 
-    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    private val treePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
                 contentResolver.takePersistableUriPermission(
@@ -50,592 +72,886 @@ class MainActivity : ComponentActivity() {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             }
+            selectedTreeUri = uri
             getSharedPreferences("dust_files", MODE_PRIVATE)
                 .edit().putString("storage_tree_uri", uri.toString()).apply()
-            selectedTreeUri = uri
+            hasStorageAccess = true
         }
+    }
+
+    private val legacyPermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        hasStorageAccess = result[Manifest.permission.READ_EXTERNAL_STORAGE] == true ||
+            checkLegacyStoragePermission()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedTreeUri = getSharedPreferences("dust_files", MODE_PRIVATE)
             .getString("storage_tree_uri", null)?.let(Uri::parse)
+        hasStorageAccess = checkStorageAccess() || selectedTreeUri != null
+        readyForResumeCheck = true
 
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Accent,
-                    onPrimary = Color(0xFF19150B),
-                    background = Background,
-                    onBackground = TextMain,
-                    surface = SurfaceOne,
-                    onSurface = TextMain,
-                    secondary = Accent
+                colorScheme = lightColorScheme(
+                    primary = CyanDark,
+                    onPrimary = Color.White,
+                    background = Page,
+                    onBackground = Ink,
+                    surface = Color.White,
+                    onSurface = Ink,
+                    secondary = Blue
                 )
             ) {
-                DustFilesScreen(
-                    rootUri = selectedTreeUri,
-                    onChooseFolder = { folderPicker.launch(null) },
-                    onOpenFile = { file ->
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(file.uri, file.type ?: "*/*")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        runCatching { startActivity(intent) }
-                    }
-                )
+                if (hasStorageAccess) {
+                    DustFilesScreen(
+                        rootUri = selectedTreeUri,
+                        fullAccess = hasFullStoragePermission(),
+                        onChooseFolder = { treePicker.launch(null) },
+                        onOpenFile = { entry -> openEntry(entry) }
+                    )
+                } else {
+                    PermissionScreen(
+                        onAllow = { requestStorageAccess() },
+                        onChooseFolder = { treePicker.launch(null) }
+                    )
+                }
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (readyForResumeCheck) {
+            hasStorageAccess = checkStorageAccess() || selectedTreeUri != null
+        }
+    }
+
+    private fun checkLegacyStoragePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasFullStoragePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            checkLegacyStoragePermission()
+        }
+    }
+
+    private fun checkStorageAccess(): Boolean = hasFullStoragePermission()
+
+    private fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val appSettings = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            runCatching { startActivity(appSettings) }.onFailure {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            val permissions = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                )
+            } else {
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            legacyPermission.launch(permissions)
+        }
+    }
+
+    private fun openEntry(entry: BrowserEntry) {
+        val uri = when {
+            entry.document != null -> entry.document.uri
+            entry.file != null -> runCatching {
+                FileProvider.getUriForFile(this, "$packageName.fileprovider", entry.file)
+            }.getOrNull()
+            else -> null
+        } ?: return
+
+        val extension = entry.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
+        val mime = entry.document?.type
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "*/*"
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(intent) }
+    }
 }
 
-private data class FileEntry(
-    val file: DocumentFile,
-    val parent: DocumentFile
+@Composable
+private fun PermissionScreen(onAllow: () -> Unit, onChooseFolder: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(Page).padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Cyan, modifier = Modifier.size(82.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(45.dp))
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Allow file access", color = Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Dust Files needs your permission before opening the file manager.",
+            color = Muted,
+            style = MaterialTheme.typography.bodyLarge
+        )
+        Spacer(Modifier.height(24.dp))
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                PermissionDetail(Icons.Default.FolderOpen, "Browse folders and downloads")
+                PermissionDetail(Icons.Default.Image, "View photos, videos and audio")
+                PermissionDetail(Icons.Default.DriveFileMove, "Organize files you choose")
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Button(
+            onClick = onAllow,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(15.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = CyanDark)
+        ) {
+            Text("Allow access", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onChooseFolder,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(15.dp)
+        ) {
+            Text("Choose a folder instead", color = CyanDark)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Android may open a system settings page for the file-access permission. Dust Files cannot access private data inside other apps.",
+            color = Muted,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun PermissionDetail(icon: ImageVector, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = CyanDark, modifier = Modifier.size(23.dp))
+        Spacer(Modifier.width(13.dp))
+        Text(label, color = Ink, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private data class BrowserEntry(
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long,
+    val modified: Long,
+    val mime: String?,
+    val file: File? = null,
+    val document: DocumentFile? = null
 )
 
-private data class Category(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val folderNames: List<String> = emptyList()
+private data class StorageStats(
+    val used: Long = 0L,
+    val total: Long = 0L,
+    val images: Long = 0L,
+    val audio: Long = 0L,
+    val videos: Long = 0L
+) {
+    val percent: Int
+        get() = if (total <= 0L) 0 else ((used.toDouble() / total.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+}
+
+private data class AppItem(val name: String, val packageName: String)
+
+private val imageExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "bmp")
+private val audioExtensions = setOf("mp3", "m4a", "wav", "ogg", "flac", "aac", "opus")
+private val videoExtensions = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v")
+
+private fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.getDefault())
+
+private fun entryFrom(file: File): BrowserEntry = BrowserEntry(
+    name = file.name,
+    isDirectory = file.isDirectory,
+    size = if (file.isFile) file.length() else 0L,
+    modified = file.lastModified(),
+    mime = null,
+    file = file
 )
 
-private val categories = listOf(
-    Category("Downloads", "Files saved from the web and apps", Icons.Default.Download, listOf("Download", "Downloads")),
-    Category("Images", "Photos, pictures and screenshots", Icons.Default.Image, listOf("Pictures", "DCIM")),
-    Category("Videos", "Video clips and movies", Icons.Default.Movie, listOf("Movies", "Videos")),
-    Category("Audio", "Music, recordings and sounds", Icons.Default.MusicNote, listOf("Music", "Audio")),
-    Category("Documents", "PDFs and office files", Icons.Default.Description, listOf("Documents")),
-    Category("APK files", "Android app installation files", Icons.Default.Android)
+private fun entryFrom(document: DocumentFile): BrowserEntry = BrowserEntry(
+    name = document.name ?: "Untitled",
+    isDirectory = document.isDirectory,
+    size = if (document.isFile) document.length() else 0L,
+    modified = document.lastModified(),
+    mime = document.type,
+    document = document
 )
+
+private fun sortedEntries(fileDirectory: File?, documentDirectory: DocumentFile?): List<BrowserEntry> {
+    val result = when {
+        fileDirectory != null -> fileDirectory.listFiles()?.map(::entryFrom) ?: emptyList()
+        documentDirectory != null -> runCatching {
+            documentDirectory.listFiles().map(::entryFrom)
+        }.getOrDefault(emptyList())
+        else -> emptyList()
+    }
+    return result.sortedWith(
+        compareBy<BrowserEntry> { !it.isDirectory }
+            .thenBy { it.name.lowercase(Locale.getDefault()) }
+    )
+}
+
+private fun childDirectory(rootFile: File?, rootDoc: DocumentFile?, names: List<String>): Pair<File?, DocumentFile?> {
+    if (rootFile != null) {
+        val found = names.map { File(rootFile, it) }.firstOrNull { it.exists() && it.isDirectory }
+        if (found != null) return found to null
+    }
+    if (rootDoc != null) {
+        val found = runCatching {
+            rootDoc.listFiles().firstOrNull { it.isDirectory && names.any { n -> it.name.equals(n, true) } }
+        }.getOrNull()
+        if (found != null) return null to found
+    }
+    return null to null
+}
+
+private fun scanSize(root: File, accepted: Set<String>, maxItems: Int = 5000): Long {
+    var bytes = 0L
+    var visited = 0
+    val pending = ArrayDeque<File>()
+    pending.add(root)
+    while (pending.isNotEmpty() && visited < maxItems) {
+        val directory = pending.removeLast()
+        val children = runCatching { directory.listFiles()?.toList() ?: emptyList() }.getOrDefault(emptyList())
+        for (child in children) {
+            if (visited++ >= maxItems) break
+            if (child.isDirectory) {
+                if (!child.name.startsWith(".")) pending.add(child)
+            } else if (extensionOf(child.name) in accepted) {
+                bytes += child.length()
+            }
+        }
+    }
+    return bytes
+}
+
+private suspend fun collectStats(): StorageStats = withContext(Dispatchers.IO) {
+    val root = Environment.getExternalStorageDirectory()
+    runCatching {
+        val stat = StatFs(root.absolutePath)
+        val total = stat.totalBytes
+        val available = stat.availableBytes
+        StorageStats(
+            used = (total - available).coerceAtLeast(0L),
+            total = total,
+            images = scanSize(root, imageExtensions),
+            audio = scanSize(root, audioExtensions),
+            videos = scanSize(root, videoExtensions)
+        )
+    }.getOrDefault(StorageStats())
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes <= 0L -> "0 MB"
+    bytes < 1024L * 1024L -> String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
+    bytes < 1024L * 1024L * 1024L -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> String.format(Locale.getDefault(), "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+}
+
+private fun findSecondaryStorage(context: android.content.Context): File? {
+    val candidates = context.getExternalFilesDirs(null).filterNotNull().drop(1)
+    for (candidate in candidates) {
+        var root: File? = candidate
+        repeat(4) { root = root?.parentFile }
+        if (root?.exists() == true && root?.isDirectory == true) return root
+    }
+    return null
+}
+
+private fun loadLauncherApps(context: android.content.Context): List<AppItem> {
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return runCatching {
+        context.packageManager.queryIntentActivities(intent, 0)
+            .mapNotNull { info ->
+                val activityInfo = info.activityInfo ?: return@mapNotNull null
+                AppItem(
+                    name = info.loadLabel(context.packageManager)?.toString() ?: activityInfo.packageName,
+                    packageName = activityInfo.packageName
+                )
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.name.lowercase(Locale.getDefault()) }
+    }.getOrDefault(emptyList())
+}
 
 @Composable
 private fun DustFilesScreen(
     rootUri: Uri?,
+    fullAccess: Boolean,
     onChooseFolder: () -> Unit,
-    onOpenFile: (DocumentFile) -> Unit
+    onOpenFile: (BrowserEntry) -> Unit
 ) {
     val context = LocalContext.current
-    val root = remember(rootUri) { rootUri?.let { DocumentFile.fromTreeUri(context, it) } }
-    val path = remember(rootUri) { mutableStateListOf<DocumentFile>() }
-    var section by remember(rootUri) { mutableStateOf("Home") }
-    var activeCategory by remember(rootUri) { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    var sortNewestFirst by remember { mutableStateOf(false) }
-    var pendingCategory by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(root) {
-        path.clear()
-        if (root != null) path.add(root)
-        pendingCategory?.let {
-            activeCategory = it
-            section = it
-            pendingCategory = null
-        }
+    val rootFile = remember(fullAccess) {
+        if (fullAccess) Environment.getExternalStorageDirectory() else null
+    }
+    val rootDocument = remember(rootUri, fullAccess) {
+        if (!fullAccess && rootUri != null) DocumentFile.fromTreeUri(context, rootUri) else null
     }
 
-    val currentFolder = path.lastOrNull()
-    val isHome = section == "Home"
+    var selectedTab by remember { mutableStateOf("LOCAL") }
+    var mode by remember { mutableStateOf("HOME") }
+    var title by remember { mutableStateOf("Internal storage") }
+    var currentFile by remember { mutableStateOf<File?>(null) }
+    var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
+    var activeExtensions by remember { mutableStateOf<Set<String>?>(null) }
+    var search by remember { mutableStateOf("") }
+    var newestFirst by remember { mutableStateOf(false) }
+    val fileStack = remember { mutableStateListOf<File>() }
+    val documentStack = remember { mutableStateListOf<DocumentFile>() }
+    var stats by remember { mutableStateOf(StorageStats()) }
+    var statsLoading by remember { mutableStateOf(true) }
+    val apps = remember { loadLauncherApps(context) }
 
-    fun goHome() {
-        activeCategory = null
-        section = "Home"
-        path.clear()
-        root?.let { path.add(it) }
-        query = ""
-    }
-
-    fun openStorage() {
-        if (root == null) {
-            onChooseFolder()
+    LaunchedEffect(fullAccess) {
+        if (fullAccess) {
+            statsLoading = true
+            stats = collectStats()
+            statsLoading = false
         } else {
-            activeCategory = null
-            path.clear()
-            path.add(root)
-            section = "Internal storage"
-            query = ""
+            statsLoading = false
         }
     }
 
-    fun openCategory(category: Category) {
-        if (root == null) {
-            pendingCategory = category.title
-            onChooseFolder()
+    fun openRoot() {
+        mode = "BROWSE"
+        title = "Main storage"
+        activeExtensions = null
+        search = ""
+        fileStack.clear()
+        documentStack.clear()
+        currentFile = rootFile
+        currentDocument = rootDocument
+        if (rootFile != null) fileStack.add(rootFile)
+        if (rootDocument != null) documentStack.add(rootDocument)
+    }
+
+    fun openDownloads() {
+        val (fileDirectory, docDirectory) = childDirectory(rootFile, rootDocument, listOf("Download", "Downloads"))
+        if (fileDirectory != null || docDirectory != null) {
+            mode = "BROWSE"
+            title = "Downloads"
+            activeExtensions = null
+            search = ""
+            fileStack.clear()
+            documentStack.clear()
+            if (rootFile != null) fileStack.add(rootFile)
+            if (rootDocument != null) documentStack.add(rootDocument)
+            if (fileDirectory != null) fileStack.add(fileDirectory)
+            if (docDirectory != null) documentStack.add(docDirectory)
+            currentFile = fileDirectory
+            currentDocument = docDirectory
         } else {
-            activeCategory = category.title
-            path.clear()
-            path.add(root)
-            section = category.title
-            query = ""
+            openRoot()
+            title = "Downloads"
+            search = " "
         }
     }
 
-    fun openEntry(entry: FileEntry) {
-        if (entry.file.isDirectory) {
-            if (path.lastOrNull()?.uri == entry.parent.uri) {
-                path.add(entry.file)
-            } else {
-                path.clear()
-                if (root != null) path.add(root)
-                if (entry.parent.uri != root?.uri && entry.parent.uri != rootUri) path.add(entry.parent)
-                path.add(entry.file)
-            }
-            activeCategory = null
-            section = entry.file.name ?: "Folder"
-            query = ""
+    fun openFilter(filter: Set<String>, label: String) {
+        openRoot()
+        title = label
+        activeExtensions = filter
+    }
+
+    fun goBack() {
+        if (mode == "BROWSE" && activeExtensions != null) {
+            activeExtensions = null
+            openRoot()
+            return
+        }
+        if (mode == "BROWSE" && fileStack.size > 1) {
+            fileStack.removeAt(fileStack.lastIndex)
+            currentFile = fileStack.lastOrNull()
+            title = currentFile?.name ?: "Main storage"
+        } else if (mode == "BROWSE" && documentStack.size > 1) {
+            documentStack.removeAt(documentStack.lastIndex)
+            currentDocument = documentStack.lastOrNull()
+            title = currentDocument?.name ?: "Main storage"
         } else {
-            onOpenFile(entry.file)
+            mode = "HOME"
+            title = "Internal storage"
+            search = ""
         }
     }
 
-    BackHandler(enabled = !isHome) {
-        if (activeCategory != null) {
-            activeCategory = null
-            path.clear()
-            root?.let { path.add(it) }
-            section = "Home"
-            query = ""
-        } else if (path.size > 1) {
-            path.removeAt(path.lastIndex)
-            section = if (path.size == 1) "Internal storage" else (path.last().name ?: "Folder")
-            query = ""
-        } else {
-            goHome()
-        }
+    BackHandler(enabled = mode != "HOME" || selectedTab != "LOCAL") {
+        if (mode != "HOME") goBack() else selectedTab = "LOCAL"
     }
 
-    val visibleEntries = remember(root, currentFolder, activeCategory, query, sortNewestFirst) {
-        val entries = when {
-            isHome && query.isNotBlank() && root != null -> findFilesRecursively(root, 4, 300)
-            activeCategory == "Recent files" && root != null -> findFilesRecursively(root, 4, 300)
-            activeCategory == "APK files" && root != null ->
-                findFilesRecursively(root, 3, 250).filter { it.file.name.orEmpty().endsWith(".apk", true) }
-            activeCategory != null && root != null -> {
-                val category = categories.firstOrNull { it.title == activeCategory }
-                val sourceFolders = category?.folderNames.orEmpty()
-                    .mapNotNull { findChild(root, it) }
-                    .filter { it.isDirectory }
-                sourceFolders.flatMap { folder -> safeList(folder).map { FileEntry(it, folder) } }
-            }
-            currentFolder != null -> safeList(currentFolder).map { FileEntry(it, currentFolder) }
-            else -> emptyList()
-        }
-
-        val filtered = entries.filter { entry ->
-            val nameMatches = entry.file.name.orEmpty().contains(query, ignoreCase = true)
-            val categoryMatches = when (activeCategory) {
-                "Images" -> entry.file.isDirectory || hasExtension(entry.file, setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "bmp"))
-                "Videos" -> entry.file.isDirectory || hasExtension(entry.file, setOf("mp4", "mkv", "mov", "webm", "avi", "3gp"))
-                "Audio" -> entry.file.isDirectory || hasExtension(entry.file, setOf("mp3", "m4a", "wav", "ogg", "flac", "aac"))
-                "Documents" -> entry.file.isDirectory || hasExtension(entry.file, setOf("pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "csv"))
-                "APK files" -> hasExtension(entry.file, setOf("apk"))
-                else -> true
-            }
-            nameMatches && categoryMatches
-        }
-
-        if (activeCategory == "APK files" || (activeCategory == "Recent files")) {
-            filtered.sortedByDescending { it.file.lastModified() }
-        } else if (sortNewestFirst) {
-            filtered.sortedByDescending { it.file.lastModified() }
-        } else {
-            filtered.sortedWith(compareBy<FileEntry> { !it.file.isDirectory }.thenBy { it.file.name.orEmpty().lowercase(Locale.getDefault()) })
-        }
-    }
-
-    val recentEntries = remember(root) {
-        root?.let { findFilesRecursively(it, 2, 60).sortedByDescending { entry -> entry.file.lastModified() }.take(6) }
-            ?: emptyList()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Background)
-            .padding(horizontal = 18.dp)
+    val visibleEntries = remember(
+        currentFile, currentDocument, activeExtensions, search, newestFirst, mode
     ) {
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!isHome) {
-                IconButton(onClick = {
-                    if (activeCategory != null) {
-                        activeCategory = null
-                        path.clear()
-                        root?.let { path.add(it) }
-                        section = "Home"
-                    } else if (path.size > 1) {
-                        path.removeAt(path.lastIndex)
-                        section = if (path.size == 1) "Internal storage" else (path.last().name ?: "Folder")
-                    } else goHome()
-                    query = ""
-                }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = TextMain)
-                }
-            } else {
-                Surface(shape = RoundedCornerShape(13.dp), color = Accent, modifier = Modifier.size(42.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF211A0B), modifier = Modifier.size(25.dp))
-                    }
-                }
-                Spacer(Modifier.width(11.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (isHome) "DUST FILES" else "BROWSE",
-                    color = Accent,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    if (isHome) "Your files, organized." else section,
-                    color = TextMain,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onChooseFolder) {
-                Icon(Icons.Default.FolderOpen, contentDescription = "Choose storage", tint = Accent)
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(15.dp),
-            placeholder = { Text("Search files and folders", color = TextMuted) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search", tint = TextMuted)
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Accent,
-                unfocusedBorderColor = DividerColor,
-                focusedTextColor = TextMain,
-                unfocusedTextColor = TextMain,
-                cursorColor = Accent
-            )
-        )
-        Spacer(Modifier.height(14.dp))
-
-        if (isHome && query.isBlank()) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(13.dp),
-                contentPadding = PaddingValues(bottom = 12.dp)
-            ) {
-                item {
-                    StorageCard(
-                        connected = root != null,
-                        storageName = root?.name ?: "No storage folder connected",
-                        onClick = { openStorage() }
-                    )
-                }
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("QUICK ACCESS", color = TextMuted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                        Text("6 locations", color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                items(categories.chunked(2)) { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(11.dp), modifier = Modifier.fillMaxWidth()) {
-                        pair.forEach { category ->
-                            CategoryCard(category, Modifier.weight(1f)) { openCategory(category) }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("RECENT FILES", color = TextMuted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = {
-                            activeCategory = "Recent files"
-                            section = "Recent files"
-                            path.clear()
-                            root?.let { path.add(it) }
-                        }) { Text("See all", color = Accent) }
-                    }
-                }
-                if (root == null) {
-                    item { EmptyState("Connect your storage", "Choose your main Internal storage folder to see your downloads and other files.") }
-                } else if (recentEntries.isEmpty()) {
-                    item { EmptyState("Nothing here yet", "Files you open or download will appear here.") }
-                } else {
-                    items(recentEntries) { entry ->
-                        FileListRow(entry.file, onClick = { onOpenFile(entry.file) })
+        val entries = if (activeExtensions != null && rootFile != null) {
+            val results = mutableListOf<BrowserEntry>()
+            val pending = ArrayDeque<File>()
+            pending.add(rootFile)
+            var visited = 0
+            while (pending.isNotEmpty() && visited < 6000) {
+                val dir = pending.removeLast()
+                val children = runCatching { dir.listFiles()?.toList() ?: emptyList() }.getOrDefault(emptyList())
+                for (child in children) {
+                    if (visited++ >= 6000) break
+                    if (child.isDirectory) {
+                        if (!child.name.startsWith(".")) pending.add(child)
+                    } else if (extensionOf(child.name) in activeExtensions!!) {
+                        results.add(entryFrom(child))
                     }
                 }
             }
+            results
         } else {
+            sortedEntries(currentFile, currentDocument)
+        }
+        val filtered = entries.filter { entry ->
+            (entry.name.contains(search.trim(), ignoreCase = true) || search.isBlank()) &&
+                (entry.name != " " )
+        }
+        if (newestFirst || activeExtensions != null) filtered.sortedByDescending { it.modified }
+        else filtered.sortedWith(compareBy<BrowserEntry> { !it.isDirectory }.thenBy { it.name.lowercase(Locale.getDefault()) })
+    }
+
+    val secondaryStorage = remember { findSecondaryStorage(context) }
+
+    Column(Modifier.fillMaxSize().background(Page)) {
+        if (mode == "HOME") {
+            StorageHeader(
+                stats = stats,
+                loading = statsLoading,
+                onImages = { openFilter(imageExtensions, "Images") },
+                onAudio = { openFilter(audioExtensions, "Audio") },
+                onVideos = { openFilter(videoExtensions, "Videos") },
+                onAnalyze = { mode = "ANALYZE"; title = "Storage analysis" }
+            )
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().height(58.dp).background(Color.White),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    when {
-                        root == null -> "Connect storage to browse your files."
-                        visibleEntries.isEmpty() -> "No matching files"
-                        else -> "${visibleEntries.size} items"
-                    },
-                    color = TextMuted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { sortNewestFirst = !sortNewestFirst }) {
-                    Icon(Icons.Default.Sort, contentDescription = null, tint = Accent, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(if (sortNewestFirst) "Newest" else "Name", color = Accent)
+                listOf("LOCAL", "LIBRARY", "NETWORK").forEach { tab ->
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        Text(
+                            tab,
+                            color = if (selectedTab == tab) CyanDark else Muted,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            Modifier.fillMaxWidth().height(if (selectedTab == tab) 3.dp else 1.dp)
+                                .background(if (selectedTab == tab) Blue else Line)
+                        )
+                    }
                 }
             }
-            if (root == null) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    EmptyState("Connect your storage", "Choose Internal shared storage so Dust Files can display your real Downloads folder.", onChooseFolder)
-                }
-            } else if (visibleEntries.isEmpty()) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    val message = when (activeCategory) {
-                        "Downloads" -> "Your Download folder is empty, or it has a different name."
-                        "APK files" -> "No APK installation files were found in the accessible folders."
-                        else -> "There are no files here yet."
+
+            when (selectedTab) {
+                "LOCAL" -> Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ShortcutTile("Main storage", Icons.Default.Smartphone, Orange, Modifier.weight(1f), ::openRoot)
+                        ShortcutTile("SD card", Icons.Default.SdCard, Indigo, Modifier.weight(1f)) {
+                            if (secondaryStorage != null) {
+                                mode = "BROWSE"
+                                title = "SD card"
+                                activeExtensions = null
+                                currentFile = secondaryStorage
+                                currentDocument = null
+                                fileStack.clear()
+                                fileStack.add(secondaryStorage)
+                                documentStack.clear()
+                            } else onChooseFolder()
+                        }
+                        ShortcutTile("Downloads", Icons.Default.Download, Blue, Modifier.weight(1f), ::openDownloads)
                     }
-                    EmptyState("No files found", message)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ShortcutTile("Apps", Icons.Default.Android, Green, Modifier.weight(1f)) {
+                            mode = "APPS"
+                            title = "Apps"
+                        }
+                        ShortcutTile("Recycle Bin", Icons.Default.Delete, Slate, Modifier.weight(1f)) {
+                            mode = "TRASH"
+                            title = "Recycle Bin"
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
+                "LIBRARY" -> EmptyPanel(
+                    icon = Icons.Default.CollectionsBookmark,
+                    title = "Your library",
+                    message = "Saved shortcuts and favorites will appear here."
+                )
+                else -> EmptyPanel(
+                    icon = Icons.Default.Lan,
+                    title = "Network",
+                    message = "Network locations can be added here in a future update."
+                )
+            }
+        } else if (mode == "BROWSE") {
+            BrowseScreen(
+                title = title,
+                entries = visibleEntries,
+                search = search,
+                onSearchChange = { search = it },
+                newestFirst = newestFirst,
+                onSort = { newestFirst = !newestFirst },
+                onBack = ::goBack,
+                onOpen = { entry ->
+                    if (entry.isDirectory) {
+                        entry.file?.let {
+                            fileStack.add(it)
+                            currentFile = it
+                            title = it.name
+                        }
+                        entry.document?.let {
+                            documentStack.add(it)
+                            currentDocument = it
+                            title = it.name ?: "Folder"
+                        }
+                        activeExtensions = null
+                        search = ""
+                    } else onOpenFile(entry)
+                }
+            )
+        } else if (mode == "APPS") {
+            SimpleTopBar("Apps", onBack = ::goBack)
+            if (apps.isEmpty()) {
+                EmptyPanel(Icons.Default.Android, "No apps found", "Android did not return any launchable apps.")
             } else {
-                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 14.dp)) {
-                    items(visibleEntries, key = { it.file.uri.toString() }) { entry ->
-                        FileListRow(entry.file, onClick = { openEntry(entry) })
+                LazyColumn(Modifier.fillMaxSize().background(Color.White)) {
+                    items(apps, key = { it.packageName }) { app ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                context.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
+                                    runCatching { context.startActivity(it) }
+                                }
+                            }.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(shape = CircleShape, color = Green.copy(alpha = 0.15f), modifier = Modifier.size(42.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Android, null, tint = Green)
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(app.name, color = Ink, fontWeight = FontWeight.Medium)
+                                Text(app.packageName, color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                        }
+                        HorizontalDivider(color = Line)
                     }
                 }
             }
-        }
-
-        BottomBar(
-            selected = when {
-                section == "Home" -> "Home"
-                section == "Recent files" -> "Recent"
-                else -> "Storage"
-            },
-            onHome = { goHome() },
-            onStorage = { openStorage() },
-            onRecent = {
-                if (root == null) onChooseFolder()
-                else {
-                    activeCategory = "Recent files"
-                    section = "Recent files"
-                    path.clear()
-                    path.add(root)
-                    query = ""
-                }
-            }
-        )
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun StorageCard(connected: Boolean, storageName: String, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceTwo)
-    ) {
-        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(14.dp), color = Accent.copy(alpha = 0.16f), modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Storage, contentDescription = null, tint = Accent, modifier = Modifier.size(26.dp))
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Internal storage", color = TextMain, fontWeight = FontWeight.SemiBold)
+        } else if (mode == "TRASH") {
+            SimpleTopBar("Recycle Bin", onBack = ::goBack)
+            EmptyPanel(Icons.Default.DeleteOutline, "Recycle Bin is empty", "Deleted-file recovery will be added in a future update.")
+        } else {
+            SimpleTopBar("Storage analysis", onBack = ::goBack)
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(20.dp)) {
+                Text("Internal storage", color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    if (connected) storageName else "Tap to connect your device folders",
-                    color = TextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    "${formatBytes(stats.used)} used of ${formatBytes(stats.total)}",
+                    color = Muted
                 )
+                Spacer(Modifier.height(20.dp))
+                AnalysisLine("Images", stats.images, Blue)
+                AnalysisLine("Audio", stats.audio, Green)
+                AnalysisLine("Videos", stats.videos, Orange)
             }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Accent)
         }
     }
 }
 
 @Composable
-private fun CategoryCard(category: Category, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.height(105.dp),
-        shape = RoundedCornerShape(17.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceOne)
+private fun StorageHeader(
+    stats: StorageStats,
+    loading: Boolean,
+    onImages: () -> Unit,
+    onAudio: () -> Unit,
+    onVideos: () -> Unit,
+    onAnalyze: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().height(246.dp)
+            .clip(HeaderWaveShape)
+            .background(Brush.verticalGradient(listOf(Cyan, CyanDark)))
+            .padding(horizontal = 20.dp, vertical = 13.dp)
     ) {
-        Column(Modifier.fillMaxSize().padding(13.dp), verticalArrangement = Arrangement.Center) {
-            Surface(shape = CircleShape, color = Accent.copy(alpha = 0.13f), modifier = Modifier.size(34.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(category.icon, contentDescription = null, tint = Accent, modifier = Modifier.size(19.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Dust Files", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onAnalyze) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = Color.White)
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(142.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(Color.White.copy(alpha = 0.30f), style = Stroke(width = 8.dp.toPx()))
+                    drawArc(
+                        color = Color.White,
+                        startAngle = -90f,
+                        sweepAngle = stats.percent * 3.6f,
+                        useCenter = false,
+                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (loading || stats.total == 0L) "--" else "${stats.percent}%", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("Main storage", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        if (stats.total > 0) "${formatBytes(stats.used)} / ${formatBytes(stats.total)}" else "Storage overview",
+                        color = Color.White.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(category.title, color = TextMain, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            Text(category.subtitle, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(17.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                HeaderStat("Images", if (loading) "..." else formatBytes(stats.images), onImages)
+                HeaderStat("Audio", if (loading) "..." else formatBytes(stats.audio), onAudio)
+                HeaderStat("Videos", if (loading) "..." else formatBytes(stats.videos), onVideos)
+                OutlinedButton(
+                    onClick = onAnalyze,
+                    modifier = Modifier.fillMaxWidth().height(37.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(7.dp)
+                ) {
+                    Text("ANALYZE", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun FileListRow(file: DocumentFile, onClick: () -> Unit) {
-    val name = file.name ?: "Untitled"
-    val isFolder = file.isDirectory
-    val icon = when {
-        isFolder -> Icons.Default.Folder
-        name.endsWith(".apk", true) -> Icons.Default.Android
-        name.endsWith(".pdf", true) -> Icons.Default.PictureAsPdf
-        else -> Icons.Default.InsertDriveFile
-    }
-    val detail = if (isFolder) {
-        "Folder"
-    } else {
-        val size = readableSize(file.length())
-        val modified = file.lastModified().takeIf { it > 0L }?.let {
-            SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(it))
-        }
-        listOfNotNull(size, modified).joinToString(" • ")
-    }
-
+private fun HeaderStat(label: String, value: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 11.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isFolder) Accent.copy(alpha = 0.13f) else SurfaceTwo,
-            modifier = Modifier.size(43.dp)
-        ) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.weight(1f))
+        Text(value, color = Color.White, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private object HeaderWaveShape : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): Outline {
+        val path = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height - 28f)
+            cubicTo(size.width * 0.82f, size.height - 8f, size.width * 0.66f, size.height - 48f, size.width * 0.50f, size.height - 34f)
+            cubicTo(size.width * 0.32f, size.height - 18f, size.width * 0.17f, size.height - 47f, 0f, size.height - 27f)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+@Composable
+private fun ShortcutTile(
+    label: String,
+    icon: ImageVector,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier.clickable(onClick = onClick).padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(shape = CircleShape, color = color, modifier = Modifier.size(62.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = if (isFolder) Accent else TextMuted, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(30.dp))
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, color = TextMain, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, color = TextMuted, style = MaterialTheme.typography.labelSmall)
-        }
-        Icon(
-            if (isFolder) Icons.Default.ChevronRight else Icons.Default.MoreHoriz,
-            contentDescription = if (isFolder) "Open folder" else "Open file",
-            tint = TextMuted
+        Spacer(Modifier.height(7.dp))
+        Text(
+            label,
+            color = Ink,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
-    HorizontalDivider(color = DividerColor.copy(alpha = 0.65f), thickness = 0.6.dp)
 }
 
 @Composable
-private fun EmptyState(title: String, message: String, action: (() -> Unit)? = null) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(shape = CircleShape, color = SurfaceTwo, modifier = Modifier.size(62.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Accent, modifier = Modifier.size(30.dp))
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(title, color = TextMain, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(6.dp))
-        Text(message, color = TextMuted, style = MaterialTheme.typography.bodySmall)
-        if (action != null) {
-            Spacer(Modifier.height(14.dp))
-            Button(onClick = action, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF211A0B))) {
-                Text("Choose storage", fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BottomBar(
-    selected: String,
-    onHome: () -> Unit,
-    onStorage: () -> Unit,
-    onRecent: () -> Unit
+private fun BrowseScreen(
+    title: String,
+    entries: List<BrowserEntry>,
+    search: String,
+    onSearchChange: (String) -> Unit,
+    newestFirst: Boolean,
+    onSort: () -> Unit,
+    onBack: () -> Unit,
+    onOpen: (BrowserEntry) -> Unit
 ) {
-    Surface(
-        color = SurfaceOne,
-        shape = RoundedCornerShape(17.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            BottomItem("Home", Icons.Default.Home, selected == "Home", onHome)
-            BottomItem("Storage", Icons.Default.Storage, selected == "Storage", onStorage)
-            BottomItem("Recent", Icons.Default.History, selected == "Recent", onRecent)
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        SimpleTopBar(title, onBack)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = onSearchChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("Search in this folder", color = Muted) },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = CyanDark,
+                    unfocusedBorderColor = Line,
+                    focusedTextColor = Ink,
+                    unfocusedTextColor = Ink
+                )
+            )
+            IconButton(onClick = onSort) {
+                Icon(Icons.Default.Sort, contentDescription = if (newestFirst) "Sort by name" else "Sort by date", tint = CyanDark)
+            }
         }
+        Text(
+            "${entries.size} items",
+            color = Muted,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+        )
+        if (entries.isEmpty()) {
+            EmptyPanel(Icons.Default.FolderOpen, "This folder is empty", "Files and folders you can access will appear here.")
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(entries, key = { it.file?.absolutePath ?: it.document?.uri?.toString() ?: it.name }) { entry ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(entry) }.padding(horizontal = 17.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (entry.isDirectory) Color(0xFFFFF2DA) else Color(0xFFEAF4FA),
+                            modifier = Modifier.size(43.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (entry.isDirectory) Icons.Default.Folder else fileIcon(entry.name),
+                                    contentDescription = null,
+                                    tint = if (entry.isDirectory) Orange else CyanDark
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.name, color = Ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (entry.isDirectory) "Folder" else "${formatBytes(entry.size)} • ${formatDate(entry.modified)}",
+                                color = Muted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                    }
+                    HorizontalDivider(color = Line)
+                }
+            }
+        }
+    }
+}
+
+private fun fileIcon(name: String): ImageVector = when (extensionOf(name)) {
+    "apk" -> Icons.Default.Android
+    "pdf" -> Icons.Default.PictureAsPdf
+    "jpg", "jpeg", "png", "gif", "webp", "heic" -> Icons.Default.Image
+    "mp3", "m4a", "wav", "ogg", "flac" -> Icons.Default.MusicNote
+    "mp4", "mkv", "mov", "webm", "avi" -> Icons.Default.Movie
+    else -> Icons.Default.InsertDriveFile
+}
+
+private fun formatDate(time: Long): String =
+    if (time <= 0L) "Date unavailable"
+    else SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(time))
+
+@Composable
+private fun SimpleTopBar(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Ink)
+        }
+        Text(title, color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun BottomItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun EmptyPanel(icon: ImageVector, title: String, message: String) {
     Column(
-        modifier = Modifier.width(90.dp).clickable(onClick = onClick).padding(vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        Modifier.fillMaxSize().background(Color.White).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = label, tint = if (selected) Accent else TextMuted)
-        Spacer(Modifier.height(3.dp))
-        Text(label, color = if (selected) Accent else TextMuted, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-    }
-}
-
-private fun safeList(folder: DocumentFile): List<DocumentFile> =
-    runCatching { folder.listFiles().toList() }.getOrDefault(emptyList())
-
-private fun findChild(parent: DocumentFile, name: String): DocumentFile? =
-    safeList(parent).firstOrNull { it.name.equals(name, ignoreCase = true) }
-
-private fun hasExtension(file: DocumentFile, extensions: Set<String>): Boolean =
-    file.name.orEmpty().substringAfterLast('.', "").lowercase(Locale.getDefault()) in extensions
-
-private fun findFilesRecursively(
-    folder: DocumentFile,
-    maxDepth: Int,
-    limit: Int
-): List<FileEntry> {
-    val results = mutableListOf<FileEntry>()
-    fun visit(current: DocumentFile, depth: Int) {
-        if (results.size >= limit) return
-        safeList(current).forEach { child ->
-            if (results.size >= limit) return
-            if (child.isDirectory && depth < maxDepth) {
-                visit(child, depth + 1)
-            } else if (child.isFile) {
-                results.add(FileEntry(child, current))
+        Surface(shape = CircleShape, color = Cyan.copy(alpha = 0.12f), modifier = Modifier.size(66.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = CyanDark, modifier = Modifier.size(31.dp))
             }
         }
+        Spacer(Modifier.height(15.dp))
+        Text(title, color = Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(message, color = Muted, style = MaterialTheme.typography.bodySmall)
     }
-    visit(folder, 0)
-    return results
 }
 
-private fun readableSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024L -> String.format(Locale.getDefault(), "%.0f KB", bytes / 1024.0)
-    bytes < 1024L * 1024L * 1024L -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> String.format(Locale.getDefault(), "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+@Composable
+private fun AnalysisLine(label: String, bytes: Long, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(color, CircleShape))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = Ink, modifier = Modifier.weight(1f))
+        Text(formatBytes(bytes), color = Muted, fontWeight = FontWeight.SemiBold)
+    }
+    HorizontalDivider(color = Line)
 }
