@@ -55,18 +55,21 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Brand = Color(0xFF73517F)
-private val BrandDeep = Color(0xFF4C365F)
-private val RoseAccent = Color(0xFFD98AA8)
-private val Page = Color(0xFFF8F5F8)
-private val Ink = Color(0xFF322B38)
-private val Muted = Color(0xFF827988)
-private val Line = Color(0xFFE9E3EC)
-private val Orange = Color(0xFFD87558)
+private var darkOrangeTheme by mutableStateOf(false)
+private val Brand: Color get() = if (darkOrangeTheme) Color(0xFFFF8A24) else Color(0xFF73517F)
+private val BrandDeep: Color get() = if (darkOrangeTheme) Color(0xFFE86F12) else Color(0xFF4C365F)
+private val RoseAccent: Color get() = if (darkOrangeTheme) Color(0xFFFFB45C) else Color(0xFFD98AA8)
+private val Page: Color get() = if (darkOrangeTheme) Color(0xFF111111) else Color(0xFFF8F5F8)
+private val Ink: Color get() = if (darkOrangeTheme) Color(0xFFF5F1EB) else Color(0xFF322B38)
+private val Muted: Color get() = if (darkOrangeTheme) Color(0xFFB8AEA3) else Color(0xFF827988)
+private val Line: Color get() = if (darkOrangeTheme) Color(0xFF38322D) else Color(0xFFE9E3EC)
+private val Orange: Color get() = if (darkOrangeTheme) Color(0xFFFF8A24) else Color(0xFFD87558)
 private val Indigo = Color(0xFF8065AA)
 private val Blue = Color(0xFF3B8FA1)
 private val Green = Color(0xFF849F6A)
 private val Slate = Color(0xFF777481)
+private val Panel: Color get() = if (darkOrangeTheme) Color(0xFF1D1B19) else Color.White
+private val SoftPanel: Color get() = if (darkOrangeTheme) Color(0xFF29241F) else Color(0xFFF8F5F8)
 
 class MainActivity : ComponentActivity() {
     private var hasStorageAccess by mutableStateOf(false)
@@ -120,7 +123,7 @@ class MainActivity : ComponentActivity() {
                     onPrimary = Color.White,
                     background = Page,
                     onBackground = Ink,
-                    surface = Color.White,
+                    surface = Panel,
                     onSurface = Ink,
                     secondary = Blue
                 )
@@ -596,6 +599,11 @@ private fun DustFilesScreen(
 
     var selectedTab by remember { mutableStateOf("LOCAL") }
     var mode by remember { mutableStateOf("HOME") }
+    var useDarkOrange by remember {
+        mutableStateOf(context.getSharedPreferences("dust_files", android.content.Context.MODE_PRIVATE)
+            .getBoolean("dark_orange_theme", false))
+    }
+    SideEffect { darkOrangeTheme = useDarkOrange }
     var title by remember { mutableStateOf("Internal storage") }
     var currentFile by remember { mutableStateOf<File?>(null) }
     var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
@@ -773,7 +781,8 @@ private fun DustFilesScreen(
                 onImages = { openFilter(imageExtensions, "Images") },
                 onAudio = { openFilter(audioExtensions, "Audio") },
                 onVideos = { openFilter(videoExtensions, "Videos") },
-                onAnalyze = { mode = "ANALYZE"; title = "Storage analysis" }
+                onAnalyze = { mode = "ANALYZE"; title = "Storage analysis" },
+                onSettings = { mode = "SETTINGS"; title = "Settings" }
             )
             Row(
                 modifier = Modifier.fillMaxWidth().background(Page).padding(horizontal = 16.dp, vertical = 13.dp),
@@ -850,6 +859,57 @@ private fun DustFilesScreen(
                     message = "Network locations can be added here in a future update."
                 )
             }
+        } else if (mode == "SETTINGS") {
+            SimpleTopBar("Settings", onBack = ::goBack)
+            Column(
+                Modifier.fillMaxSize().background(Page).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("Appearance", color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Choose how Dust Files looks. Your choice is saved on this device.", color = Muted)
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        useDarkOrange = false
+                        context.getSharedPreferences("dust_files", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("dark_orange_theme", false).apply()
+                    },
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(Modifier.size(38.dp), shape = RoundedCornerShape(10.dp), color = Color(0xFFF8F5F8)) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Palette, null, tint = Color(0xFF4C365F)) }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Normal theme", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("The original light purple look", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!useDarkOrange) Icon(Icons.Default.CheckCircle, null, tint = Brand)
+                    }
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        useDarkOrange = true
+                        context.getSharedPreferences("dust_files", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("dark_orange_theme", true).apply()
+                    },
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(Modifier.size(38.dp), shape = RoundedCornerShape(10.dp), color = Color(0xFF29241F)) {
+                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.DarkMode, null, tint = Color(0xFFFF8A24)) }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Black & orange", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("A dark background with orange accents", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (useDarkOrange) Icon(Icons.Default.CheckCircle, null, tint = Brand)
+                    }
+                }
+            }
         } else if (mode == "BROWSE") {
             BrowseScreen(
                 title = title,
@@ -906,7 +966,7 @@ private fun DustFilesScreen(
             } else if (apps.isEmpty()) {
                 EmptyPanel(Icons.Default.Android, "No apps found", "Android did not return any launchable apps.")
             } else {
-                LazyColumn(Modifier.fillMaxSize().background(Color.White)) {
+                LazyColumn(Modifier.fillMaxSize().background(Panel)) {
                     items(apps, key = { it.packageName }) { app ->
                         Row(
                             Modifier.fillMaxWidth().clickable {
@@ -960,7 +1020,8 @@ private fun StorageHeader(
     onImages: () -> Unit,
     onAudio: () -> Unit,
     onVideos: () -> Unit,
-    onAnalyze: () -> Unit
+    onAnalyze: () -> Unit,
+    onSettings: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -984,7 +1045,10 @@ private fun StorageHeader(
                 Text("Your space, at a glance", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             IconButton(onClick = onAnalyze) {
-                Icon(Icons.Default.Tune, contentDescription = "Storage tools", tint = Color.White)
+                Icon(Icons.Default.Tune, contentDescription = "Storage analysis", tint = Color.White)
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
             }
         }
         Spacer(Modifier.height(14.dp))
