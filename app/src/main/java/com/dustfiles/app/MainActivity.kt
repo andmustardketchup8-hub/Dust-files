@@ -125,6 +125,20 @@ class MainActivity : ComponentActivity() {
                     secondary = Blue
                 )
             ) {
+                LaunchedEffect(hasStorageAccess) {
+                    if (
+                        hasStorageAccess &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        !packageManager.canRequestPackageInstalls()
+                    ) {
+                        val prefs = getSharedPreferences("dust_files", MODE_PRIVATE)
+                        if (!prefs.getBoolean("install_permission_prompted", false)) {
+                            prefs.edit().putBoolean("install_permission_prompted", true).apply()
+                            showInstallPermissionDialog = true
+                        }
+                    }
+                }
+
                 if (hasStorageAccess) {
                     DustFilesScreen(
                         rootUri = selectedTreeUri,
