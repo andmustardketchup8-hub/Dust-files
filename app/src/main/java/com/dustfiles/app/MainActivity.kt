@@ -14,6 +14,7 @@ import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -625,6 +626,80 @@ private fun DustFilesScreen(
     var apps by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var appsLoading by remember { mutableStateOf(true) }
     var previewEntry by remember { mutableStateOf<BrowserEntry?>(null) }
+    var pendingFileAction by remember { mutableStateOf("COPY") }
+    var pendingActionEntries by remember { mutableStateOf<List<BrowserEntry>>(emptyList()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var renameEntry by remember { mutableStateOf<BrowserEntry?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+
+    fun refreshCurrentFolder() {
+        rawEntries = sortedEntries(currentFile, currentDocument)
+    }
+
+    fun deleteSelectedItems() {
+        pendingActionEntries.forEach { entry ->
+            runCatching {
+                entry.file?.let { if (it.isDirectory) it.deleteRecursively() else it.delete() }
+                entry.document?.delete()
+            }
+        }
+        selectedKeys.clear()
+        selectionMode = false
+        refreshCurrentFolder()
+    }
+
+    fun shareSelectedItems(items: List<BrowserEntry>) {
+        val uris = ArrayList<Uri>()
+        items.filterNot { it.isDirectory }.forEach { entry ->
+            val uri = entry.file?.let {
+                runCatching { androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }.getOrNull()
+            } ?: entry.document?.uri
+            if (uri != null) uris.add(uri)
+        }
+        if (uris.isEmpty()) return
+        val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).apply {
+            type = items.firstOrNull { !it.isDirectory }?.mime ?: "*/*"
+            putExtra(Intent.EXTRA_STREAM, uris.first())
+        } else Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
+    }
+
+    fun copyIntoDestination(items: List<BrowserEntry>, destinationUri: Uri, move: Boolean) {
+        val destination = DocumentFile.fromTreeUri(context, destinationUri) ?: return
+        var completed = 0
+        items.forEach { entry ->
+            val copied = runCatching { copyEntryIntoDocument(context, entry, destination) }.getOrDefault(false)
+            if (copied) {
+                completed++
+                if (move) runCatching {
+                    entry.file?.let { if (it.isDirectory) it.deleteRecursively() else it.delete() }
+                    entry.document?.delete()
+                }
+            }
+        }
+        android.widget.Toast.makeText(context, "${if (move) "Moved" else "Copied"} $completed of ${items.size} item(s)", android.widget.Toast.LENGTH_LONG).show()
+        selectedKeys.clear()
+        selectionMode = false
+        refreshCurrentFolder()
+    }
+
+    val destinationPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            copyIntoDestination(pendingActionEntries, uri, pendingFileAction == "MOVE")
+        }
+    }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) { loadLauncherApps(context) }
@@ -942,6 +1017,31 @@ private fun DustFilesScreen(
                 },
                 onClearSelection = { selectedKeys.clear(); selectionMode = false },
                 isSelected = { entry -> selectedKeys.contains(entryKey(entry)) },
+                onCopy = {
+                    pendingActionEntries = rawEntries.filter { selectedKeys.contains(entryKey(it)) }
+                    pendingFileAction = "COPY"
+                    destinationPicker.launch(null)
+                },
+                onMove = {
+                    pendingActionEntries = rawEntries.filter { selectedKeys.contains(entryKey(it)) }
+                    pendingFileAction = "MOVE"
+                    destinationPicker.launch(null)
+                },
+                onDelete = {
+                    pendingActionEntries = rawEntries.filter { selectedKeys.contains(entryKey(it)) }
+                    showDeleteConfirm = true
+                },
+                onRename = {
+                    val item = rawEntries.firstOrNull { selectedKeys.contains(entryKey(it)) }
+                    if (item != null && selectedKeys.size == 1) {
+                        renameEntry = item
+                        renameText = item.name
+                    }
+                },
+                onShare = {
+                    shareSelectedItems(rawEntries.filter { selectedKeys.contains(entryKey(it)) })
+                },
+                onMore = { moreMenuExpanded = true },
                 onOpen = { entry ->
                     if (selectionMode) {
                         toggleSelected(entry)
@@ -964,6 +1064,42 @@ private fun DustFilesScreen(
                     } else onOpenFile(entry)
                 }
             )
+            if (showDeleteConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirm = false },
+                    title = { Text("Delete selected items?") },
+                    text = { Text("This will permanently delete ${pendingActionEntries.size} selected item(s).") },
+                    confirmButton = {
+                        TextButton(onClick = { showDeleteConfirm = false; deleteSelectedItems() }) { Text("Delete", color = BrandDeep) }
+                    },
+                    dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
+                )
+            }
+            renameEntry?.let { item ->
+                AlertDialog(
+                    onDismissRequest = { renameEntry = null },
+                    title = { Text("Rename") },
+                    text = {
+                        OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true)
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val newName = renameText.trim()
+                            if (newName.isNotBlank() && newName != item.name) {
+                                runCatching {
+                                    item.file?.let { it.renameTo(File(it.parentFile, newName)) }
+                                    item.document?.renameTo(newName)
+                                }
+                                refreshCurrentFolder()
+                            }
+                            renameEntry = null
+                            selectedKeys.clear()
+                            selectionMode = false
+                        }) { Text("Save") }
+                    },
+                    dismissButton = { TextButton(onClick = { renameEntry = null }) { Text("Cancel") } }
+                )
+            }
         } else if (mode == "IMAGE") {
             SimpleTopBar(previewEntry?.name ?: "Picture", onBack = ::goBack)
             previewEntry?.let { ImagePreview(entry = it, context = context) }
@@ -1193,6 +1329,12 @@ private fun BrowseScreen(
     onSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
     isSelected: (BrowserEntry) -> Boolean,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onRename: () -> Unit,
+    onShare: () -> Unit,
+    onMore: () -> Unit,
     onOpen: (BrowserEntry) -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(Page)) {
@@ -1234,7 +1376,7 @@ private fun BrowseScreen(
         } else if (entries.isEmpty()) {
             EmptyPanel(Icons.Default.FolderOpen, "This folder is empty", "Files and folders you can access will appear here.")
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.weight(1f)) {
                 items(entries, key = { it.file?.absolutePath ?: it.document?.uri?.toString() ?: it.name }) { entry ->
                     Row(
                         Modifier.fillMaxWidth().combinedClickable(
@@ -1277,7 +1419,71 @@ private fun BrowseScreen(
                 }
             }
         }
+        if (selectionMode) {
+            Row(
+                Modifier.fillMaxWidth().background(if (darkOrangeTheme) Color(0xFF29241F) else Color(0xFF77746D))
+                    .navigationBarsPadding().padding(horizontal = 4.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SelectionAction(Icons.Default.ContentCopy, "Copy", onCopy)
+                SelectionAction(Icons.Default.DriveFileMove, "Move", onMove)
+                SelectionAction(Icons.Default.Edit, "Rename", onRename, enabled = selectedCount == 1)
+                SelectionAction(Icons.Default.Delete, "Delete", onDelete)
+                SelectionAction(Icons.Default.Share, "Share", onShare)
+                Box {
+                    SelectionAction(Icons.Default.MoreVert, "More", onMore)
+                    DropdownMenu(expanded = false, onDismissRequest = onMore) { }
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun SelectionAction(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
+    Column(
+        Modifier.widthIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 5.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = label, tint = if (enabled) (if (darkOrangeTheme) Brand else Color.White) else Muted)
+        Text(label, color = if (enabled) (if (darkOrangeTheme) Ink else Color.White) else Muted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun copyEntryIntoDocument(
+    context: android.content.Context,
+    entry: BrowserEntry,
+    destination: DocumentFile
+): Boolean {
+    val sourceName = entry.name
+    val baseName = sourceName.substringBeforeLast('.', sourceName)
+    val ext = if (sourceName.contains('.')) ".${sourceName.substringAfterLast('.')}" else ""
+    var targetName = sourceName
+    var index = 1
+    while (destination.findFile(targetName) != null) {
+        targetName = "$baseName ($index)$ext"
+        index++
+    }
+    if (entry.isDirectory) {
+        val target = destination.createDirectory(targetName) ?: return false
+        val children: List<BrowserEntry> = when {
+            entry.file != null -> entry.file.listFiles()?.map(::entryFrom) ?: emptyList()
+            entry.document != null -> entry.document.listFiles().map(::entryFrom)
+            else -> emptyList()
+        }
+        return children.all { copyEntryIntoDocument(context, it, target) }
+    }
+    val mime = entry.mime ?: android.webkit.MimeTypeMap.getSingleton()
+        .getMimeTypeFromExtension(extensionOf(entry.name)) ?: "application/octet-stream"
+    val target = destination.createFile(mime, targetName) ?: return false
+    val input = entry.file?.inputStream() ?: entry.document?.uri?.let { context.contentResolver.openInputStream(it) }
+        ?: return false
+    val output = context.contentResolver.openOutputStream(target.uri, "w") ?: return false
+    return runCatching {
+        input.use { source -> output.use { sink -> source.copyTo(sink) } }
+        true
+    }.getOrDefault(false)
 }
 
 private fun fileIcon(name: String): ImageVector = when (extensionOf(name)) {
