@@ -791,14 +791,14 @@ private fun DustFilesScreen(
                 listOf("LOCAL" to "On device", "LIBRARY" to "Library", "NETWORK" to "Network").forEach { (tab, label) ->
                     Surface(
                         modifier = Modifier.weight(1f).height(43.dp).clickable { selectedTab = tab },
-                        color = if (selectedTab == tab) BrandDeep else Color.White,
+                        color = if (selectedTab == tab) BrandDeep else Panel,
                         shape = RoundedCornerShape(14.dp),
                         shadowElevation = if (selectedTab == tab) 2.dp else 0.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 label,
-                                color = if (selectedTab == tab) Color.White else Muted,
+                                color = if (selectedTab == tab) Color.White else Ink,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium
                             )
@@ -997,7 +997,7 @@ private fun DustFilesScreen(
             EmptyPanel(Icons.Default.DeleteOutline, "Recycle Bin is empty", "Deleted-file recovery will be added in a future update.")
         } else {
             SimpleTopBar("Storage analysis", onBack = ::goBack)
-            Column(Modifier.fillMaxWidth().background(Color.White).padding(20.dp)) {
+            Column(Modifier.fillMaxWidth().background(Panel).padding(20.dp)) {
                 Text("Internal storage", color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -1053,7 +1053,7 @@ private fun StorageHeader(
         }
         Spacer(Modifier.height(14.dp))
         Surface(
-            color = Color.White,
+            color = Panel,
             shape = RoundedCornerShape(19.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1069,10 +1069,13 @@ private fun StorageHeader(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Surface(shape = RoundedCornerShape(11.dp), color = Page) {
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = if (darkOrangeTheme) Brand else Page
+                    ) {
                         Text(
                             if (loading || stats.total == 0L) "--" else "${stats.percent}% used",
-                            color = BrandDeep,
+                            color = if (darkOrangeTheme) Color(0xFF17120D) else BrandDeep,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -1139,7 +1142,7 @@ private fun QuickActionCard(
         onClick = onClick,
         modifier = modifier.height(104.dp),
         shape = RoundedCornerShape(17.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = Panel),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
@@ -1184,9 +1187,9 @@ private fun BrowseScreen(
     isSelected: (BrowserEntry) -> Boolean,
     onOpen: (BrowserEntry) -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(Page)) {
         if (selectionMode) {
-            Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(Page).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClearSelection) { Icon(Icons.Default.Close, contentDescription = "Clear selection", tint = Ink) }
                 Text("$selectedCount selected", modifier = Modifier.weight(1f), color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextButton(onClick = onSelectAll) { Text(if (allSelected) "Selected all" else "Select all", color = BrandDeep) }
@@ -1285,7 +1288,7 @@ private fun formatDate(time: Long): String =
 @Composable
 private fun SimpleTopBar(title: String, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(Page).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
@@ -1298,7 +1301,7 @@ private fun SimpleTopBar(title: String, onBack: () -> Unit) {
 @Composable
 private fun EmptyPanel(icon: ImageVector, title: String, message: String) {
     Column(
-        Modifier.fillMaxSize().background(Color.White).padding(28.dp),
+        Modifier.fillMaxSize().background(Page).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
