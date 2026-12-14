@@ -880,9 +880,7 @@ private fun DustFilesScreen(
                                 Text(app.name, color = Ink, fontWeight = FontWeight.Medium)
                                 Text(app.packageName, color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
-                            if (selectionMode) {
-                            Icon(if (isSelected(entry)) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, contentDescription = if (isSelected(entry)) "Selected" else "Not selected", tint = if (isSelected(entry)) Brand else Muted)
-                        } else Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
                         }
                         HorizontalDivider(color = Line)
                     }
@@ -1145,7 +1143,13 @@ private fun BrowseScreen(
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                        if (selectionMode) {
+                            Icon(
+                                if (isSelected(entry)) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                contentDescription = if (isSelected(entry)) "Selected" else "Not selected",
+                                tint = if (isSelected(entry)) Brand else Muted
+                            )
+                        } else Icon(Icons.Default.ChevronRight, null, tint = Muted)
                     }
                     HorizontalDivider(color = Line)
                 }
