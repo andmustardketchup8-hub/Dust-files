@@ -631,7 +631,6 @@ private fun DustFilesScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var renameEntry by remember { mutableStateOf<BrowserEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
 
     fun refreshCurrentFolder() {
         rawEntries = sortedEntries(currentFile, currentDocument)
@@ -1041,7 +1040,7 @@ private fun DustFilesScreen(
                 onShare = {
                     shareSelectedItems(rawEntries.filter { selectedKeys.contains(entryKey(it)) })
                 },
-                onMore = { moreMenuExpanded = true },
+                onMore = { },
                 onOpen = { entry ->
                     if (selectionMode) {
                         toggleSelected(entry)
@@ -1337,6 +1336,7 @@ private fun BrowseScreen(
     onMore: () -> Unit,
     onOpen: (BrowserEntry) -> Unit
 ) {
+    var moreExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Page)) {
         if (selectionMode) {
             Row(Modifier.fillMaxWidth().background(Page).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1432,8 +1432,14 @@ private fun BrowseScreen(
                 SelectionAction(Icons.Default.Delete, "Delete", onDelete)
                 SelectionAction(Icons.Default.Share, "Share", onShare)
                 Box {
-                    SelectionAction(Icons.Default.MoreVert, "More", onMore)
-                    DropdownMenu(expanded = false, onDismissRequest = onMore) { }
+                    Box {
+                        SelectionAction(Icons.Default.MoreVert, "More", { moreExpanded = true })
+                        DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Share selected") }, onClick = { moreExpanded = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                            DropdownMenuItem(text = { Text("Delete selected") }, onClick = { moreExpanded = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
+                            DropdownMenuItem(text = { Text("Clear selection") }, onClick = { moreExpanded = false; onClearSelection() }, leadingIcon = { Icon(Icons.Default.Close, null) })
+                        }
+                    }
                 }
             }
         }
