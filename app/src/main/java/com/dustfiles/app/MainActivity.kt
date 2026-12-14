@@ -626,6 +626,7 @@ private fun DustFilesScreen(
     var apps by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var appsLoading by remember { mutableStateOf(true) }
     var previewEntry by remember { mutableStateOf<BrowserEntry?>(null) }
+    var rawEntries by remember { mutableStateOf<List<BrowserEntry>>(emptyList()) }
     var pendingFileAction by remember { mutableStateOf("COPY") }
     var pendingActionEntries by remember { mutableStateOf<List<BrowserEntry>>(emptyList()) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -806,7 +807,6 @@ private fun DustFilesScreen(
         if (mode != "HOME") goBack() else selectedTab = "LOCAL"
     }
 
-    var rawEntries by remember { mutableStateOf<List<BrowserEntry>>(emptyList()) }
     var entriesLoading by remember { mutableStateOf(false) }
 
     // Directory enumeration and recursive file-type searches run off the UI thread.
