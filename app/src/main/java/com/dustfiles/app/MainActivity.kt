@@ -1432,13 +1432,11 @@ private fun BrowseScreen(
                 SelectionAction(Icons.Default.Delete, "Delete", onDelete)
                 SelectionAction(Icons.Default.Share, "Share", onShare)
                 Box {
-                    Box {
-                        SelectionAction(Icons.Default.MoreVert, "More", { moreExpanded = true })
-                        DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                            DropdownMenuItem(text = { Text("Share selected") }, onClick = { moreExpanded = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
-                            DropdownMenuItem(text = { Text("Delete selected") }, onClick = { moreExpanded = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
-                            DropdownMenuItem(text = { Text("Clear selection") }, onClick = { moreExpanded = false; onClearSelection() }, leadingIcon = { Icon(Icons.Default.Close, null) })
-                        }
+                    SelectionAction(Icons.Default.MoreVert, "More", { moreExpanded = true })
+                    DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Share selected") }, onClick = { moreExpanded = false; onShare() }, leadingIcon = { Icon(Icons.Default.Share, null) })
+                        DropdownMenuItem(text = { Text("Delete selected") }, onClick = { moreExpanded = false; onDelete() }, leadingIcon = { Icon(Icons.Default.Delete, null) })
+                        DropdownMenuItem(text = { Text("Clear selection") }, onClick = { moreExpanded = false; onClearSelection() }, leadingIcon = { Icon(Icons.Default.Close, null) })
                     }
                 }
             }
