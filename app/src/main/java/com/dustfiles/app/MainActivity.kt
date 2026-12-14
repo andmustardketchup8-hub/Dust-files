@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -582,6 +583,14 @@ private fun DustFilesScreen(
     var activeExtensions by remember { mutableStateOf<Set<String>?>(null) }
     var search by remember { mutableStateOf("") }
     var newestFirst by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    val selectedKeys = remember { mutableStateListOf<String>() }
+    fun entryKey(entry: BrowserEntry): String = entry.file?.absolutePath ?: entry.document?.uri?.toString() ?: entry.name
+    fun toggleSelected(entry: BrowserEntry) {
+        val key = entryKey(entry)
+        if (selectedKeys.contains(key)) selectedKeys.remove(key) else selectedKeys.add(key)
+        selectionMode = selectedKeys.isNotEmpty()
+    }
     val fileStack = remember { mutableStateListOf<File>() }
     val documentStack = remember { mutableStateListOf<DocumentFile>() }
     var stats by remember { mutableStateOf(StorageStats()) }
@@ -646,6 +655,11 @@ private fun DustFilesScreen(
     }
 
     fun goBack() {
+        if (selectionMode) {
+            selectedKeys.clear()
+            selectionMode = false
+            return
+        }
         if (mode == "BROWSE" && activeExtensions != null) {
             activeExtensions = null
             openRoot()
@@ -654,11 +668,11 @@ private fun DustFilesScreen(
         if (mode == "BROWSE" && fileStack.size > 1) {
             fileStack.removeAt(fileStack.lastIndex)
             currentFile = fileStack.lastOrNull()
-            title = currentFile?.name ?: "Main storage"
+            title = if (fileStack.size <= 1) "Main storage" else (currentFile?.name ?: "Main storage")
         } else if (mode == "BROWSE" && documentStack.size > 1) {
             documentStack.removeAt(documentStack.lastIndex)
             currentDocument = documentStack.lastOrNull()
-            title = currentDocument?.name ?: "Main storage"
+            title = if (documentStack.size <= 1) "Main storage" else (currentDocument?.name ?: "Main storage")
         } else {
             mode = "HOME"
             title = "Internal storage"
@@ -806,8 +820,24 @@ private fun DustFilesScreen(
                 newestFirst = newestFirst,
                 onSort = { newestFirst = !newestFirst },
                 onBack = ::goBack,
+                selectionMode = selectionMode,
+                selectedCount = selectedKeys.size,
+                allSelected = visibleEntries.isNotEmpty() && visibleEntries.all { selectedKeys.contains(entryKey(it)) },
+                onToggleSelection = ::toggleSelected,
+                onStartSelection = { entry -> if (!selectionMode) { selectionMode = true; toggleSelected(entry) } },
+                onSelectAll = {
+                    if (visibleEntries.isNotEmpty()) {
+                        selectedKeys.clear()
+                        selectedKeys.addAll(visibleEntries.map(::entryKey))
+                        selectionMode = true
+                    }
+                },
+                onClearSelection = { selectedKeys.clear(); selectionMode = false },
+                isSelected = { entry -> selectedKeys.contains(entryKey(entry)) },
                 onOpen = { entry ->
-                    if (entry.isDirectory) {
+                    if (selectionMode) {
+                        toggleSelected(entry)
+                    } else if (entry.isDirectory) {
                         entry.file?.let {
                             fileStack.add(it)
                             currentFile = it
@@ -850,7 +880,9 @@ private fun DustFilesScreen(
                                 Text(app.name, color = Ink, fontWeight = FontWeight.Medium)
                                 Text(app.packageName, color = Muted, style = MaterialTheme.typography.labelSmall)
                             }
-                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                            if (selectionMode) {
+                            Icon(if (isSelected(entry)) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, contentDescription = if (isSelected(entry)) "Selected" else "Not selected", tint = if (isSelected(entry)) Brand else Muted)
+                        } else Icon(Icons.Default.ChevronRight, null, tint = Muted)
                         }
                         HorizontalDivider(color = Line)
                     }
@@ -1033,10 +1065,24 @@ private fun BrowseScreen(
     newestFirst: Boolean,
     onSort: () -> Unit,
     onBack: () -> Unit,
+    selectionMode: Boolean,
+    selectedCount: Int,
+    allSelected: Boolean,
+    onToggleSelection: (BrowserEntry) -> Unit,
+    onStartSelection: (BrowserEntry) -> Unit,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    isSelected: (BrowserEntry) -> Boolean,
     onOpen: (BrowserEntry) -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(Color.White)) {
-        SimpleTopBar(title, onBack)
+        if (selectionMode) {
+            Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClearSelection) { Icon(Icons.Default.Close, contentDescription = "Clear selection", tint = Ink) }
+                Text("$selectedCount selected", modifier = Modifier.weight(1f), color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onSelectAll) { Text(if (allSelected) "Selected all" else "Select all", color = BrandDeep) }
+            }
+        } else SimpleTopBar(title, onBack)
         Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search,
@@ -1071,7 +1117,10 @@ private fun BrowseScreen(
             LazyColumn(Modifier.fillMaxSize()) {
                 items(entries, key = { it.file?.absolutePath ?: it.document?.uri?.toString() ?: it.name }) { entry ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(entry) }.padding(horizontal = 17.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().combinedClickable(
+                            onClick = { if (selectionMode) onToggleSelection(entry) else onOpen(entry) },
+                            onLongClick = { onStartSelection(entry) }
+                        ).padding(horizontal = 17.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
