@@ -909,6 +909,14 @@ private fun DustFilesScreen(
                         if (useDarkOrange) Icon(Icons.Default.CheckCircle, null, tint = Brand)
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Developed by Ease",
+                    color = Muted,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
         } else if (mode == "BROWSE") {
             BrowseScreen(
