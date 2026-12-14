@@ -3,6 +3,7 @@ package com.dustfiles.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -34,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -598,6 +602,7 @@ private fun DustFilesScreen(
     var statsLoading by remember { mutableStateOf(true) }
     var apps by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var appsLoading by remember { mutableStateOf(true) }
+    var previewEntry by remember { mutableStateOf<BrowserEntry?>(null) }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) { loadLauncherApps(context) }
@@ -661,9 +666,29 @@ private fun DustFilesScreen(
             selectionMode = false
             return
         }
-        if (mode == "BROWSE" && activeExtensions != null) {
+        if (mode == "IMAGE") {
+            mode = "BROWSE"
+            return
+        }
+        // Downloads is a shortcut opened from the home page. Once its own folder
+        // is reached, Back should return home rather than expose the storage root.
+        if (mode == "BROWSE" && title == "Downloads" &&
+            (fileStack.size <= 2 || documentStack.size <= 2)) {
+            mode = "HOME"
+            title = "Internal storage"
+            search = ""
             activeExtensions = null
-            openRoot()
+            fileStack.clear()
+            documentStack.clear()
+            return
+        }
+        if (mode == "BROWSE" && activeExtensions != null) {
+            mode = "HOME"
+            title = "Internal storage"
+            search = ""
+            activeExtensions = null
+            fileStack.clear()
+            documentStack.clear()
             return
         }
         if (mode == "BROWSE" && fileStack.size > 1) {
@@ -851,9 +876,15 @@ private fun DustFilesScreen(
                         }
                         activeExtensions = null
                         search = ""
+                    } else if (extensionOf(entry.name) in imageExtensions) {
+                        previewEntry = entry
+                        mode = "IMAGE"
                     } else onOpenFile(entry)
                 }
             )
+        } else if (mode == "IMAGE") {
+            SimpleTopBar(previewEntry?.name ?: "Picture", onBack = ::goBack)
+            previewEntry?.let { ImagePreview(entry = it, context = context) }
         } else if (mode == "APPS") {
             SimpleTopBar("Apps", onBack = ::goBack)
             if (appsLoading) {
@@ -1214,4 +1245,39 @@ private fun AnalysisLine(label: String, bytes: Long, color: Color) {
         Text(formatBytes(bytes), color = Muted, fontWeight = FontWeight.SemiBold)
     }
     HorizontalDivider(color = Line)
+}
+
+@Composable
+private fun ImagePreview(entry: BrowserEntry, context: android.content.Context) {
+    var bitmap by remember(entry) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(entry) { mutableStateOf(false) }
+    LaunchedEffect(entry) {
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                entry.file?.let { BitmapFactory.decodeFile(it.absolutePath) }
+                    ?: entry.document?.uri?.let { uri ->
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    }
+            }.getOrNull()
+        }
+        failed = bitmap == null
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF17151A)),
+        contentAlignment = Alignment.Center
+    ) {
+        val imageBitmap = bitmap
+        if (imageBitmap != null) {
+            Image(
+                bitmap = imageBitmap.asImageBitmap(),
+                contentDescription = entry.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(8.dp)
+            )
+        } else if (failed) {
+            Text("This picture could not be previewed.", color = Color.White)
+        } else {
+            CircularProgressIndicator(color = Color.White)
+        }
+    }
 }
